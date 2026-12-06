@@ -35,7 +35,7 @@ seed:
 	$(PY) -m app.rag.ingest --catalog $(CATALOG)
 
 dev:
-	$(PY) -m uvicorn app.main:app --reload --workers 1
+	$(PY) -m uvicorn app.main:app --reload --workers 1 --loop asyncio:SelectorEventLoop  # psycopg async needs a selector loop on Windows
 
 catalog:       ## regenerate the synthetic catalog (deterministic)
 	$(PY) scripts/gen_synthetic_catalog.py
