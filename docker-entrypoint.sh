@@ -1,12 +1,12 @@
 #!/bin/sh
 set -e
 
-# Idempotent: creates missing tables/columns without touching existing data
-# (README §9 "Note on init_db").
-python -m app.db.init_db
+# Schema first: Alembic is the only thing allowed to change it.
+python -m alembic upgrade head
 
-# sync_sql is idempotent (upsert by slug) and needs no API key, so it's safe
-# to run on every start — keeps `products` current if data/data_1 changed.
+# Load the catalog into products (idempotent upsert by slug, no API key).
+# Replaced by `python -m app.rag.ingest --if-empty` once embeddings live in
+# Postgres (chunks table).
 python -m app.catalog.sync_sql data/data_1
 
 exec "$@"

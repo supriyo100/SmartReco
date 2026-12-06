@@ -4,7 +4,7 @@ import logging
 from datetime import date
 
 from sqlalchemy import func, select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db.models import Event
 from app.db.session import async_session
@@ -29,7 +29,7 @@ async def writer_loop():
             rows, buf = buf, []
             try:
                 async with async_session() as s:
-                    stmt = sqlite_insert(Event).values(rows)
+                    stmt = pg_insert(Event).values(rows)
                     # idempotent on client event_uuid (retries are safe)
                     stmt = stmt.on_conflict_do_nothing(index_elements=["event_uuid"])
                     await s.execute(stmt)

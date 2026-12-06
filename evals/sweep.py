@@ -22,13 +22,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
-import pathlib
 import sys
 
+from evals import _db  # noqa: E402
+
 if not os.environ.get("EVAL_INHERIT_DB"):
-    os.environ.setdefault("ENV", "test")
-    os.environ.setdefault("SCHEDULER_ENABLED", "false")
-    os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./data/eval_smartreco.db"
+    _db.configure()
 
 from evals import metrics  # noqa: E402
 from evals.personas import RANKING_PERSONAS  # noqa: E402
@@ -132,11 +131,8 @@ async def sweep_weights() -> None:
 
 
 async def main_async(which: str) -> int:
-    from app.db.models import Base
-    from app.db.session import engine
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    if not os.environ.get("EVAL_INHERIT_DB"):
+        await asyncio.to_thread(_db.reset_schema, os.environ["DATABASE_URL"])
     if await seed_catalog() == 0:
         print("no active products", file=sys.stderr)
         return 2
@@ -154,7 +150,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="sweep eval constants")
     parser.add_argument("which", nargs="?", default="all",
                         choices=["fusion", "weights", "all"])
-    pathlib.Path("data").mkdir(exist_ok=True)
     return asyncio.run(main_async(parser.parse_args().which))
 
 

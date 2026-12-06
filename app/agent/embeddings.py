@@ -33,7 +33,7 @@ import hashlib
 import logging
 
 from sqlalchemy import select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.config import settings
 from app.db.models import EmbeddingCache
@@ -198,7 +198,7 @@ async def embed_batch(texts: list[str], *,
                 # plain INSERT then 500s on the UNIQUE constraint. Whichever
                 # commits first wins; the loser's `vector` is identical
                 # anyway since it's a pure function of (backend, text).
-                stmt = sqlite_insert(EmbeddingCache).values(
+                stmt = pg_insert(EmbeddingCache).values(
                     text_hash=key, vector=vector
                 ).on_conflict_do_nothing(index_elements=["text_hash"])
                 await s.execute(stmt)

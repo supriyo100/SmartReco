@@ -103,6 +103,11 @@ class Settings(BaseSettings):
     # "original"  = data/data_1 (the 12 hackathon courses).
     CATALOG: str = "synthetic"
 
+    # --- Local retrieval models (fastembed / ONNX, no torch) -----------------
+    RAG_EMBED_MODEL: str = "BAAI/bge-small-en-v1.5"
+    EMBED_DIM: int = 384
+    RERANK_MODEL: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+
     # --- Harness budget -------------------------------------------------------
     DAILY_TOKEN_BUDGET: int = 50_000
     # USD per 1M tokens (input, output). Approximate, as of 2026-12 — a
@@ -123,7 +128,7 @@ class Settings(BaseSettings):
     LANGFUSE_SECRET_KEY: str = ""
 
     SECRET_KEY: str = "dev"
-    DATABASE_URL: str = "sqlite+aiosqlite:///./data/smartreco.db"
+    DATABASE_URL: str = "postgresql+psycopg://smartreco:smartreco@localhost:5432/smartreco"
     CHROMA_DIR: str = "./chroma_data"
     ENV: str = "development"
 

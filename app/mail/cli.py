@@ -31,7 +31,7 @@ KINDS = ("digest", "welcome", "ats", "reengage")
 def _say(line: str) -> None:
     """Print without assuming the console can encode it.
 
-    Same guard as app/db/init_db.py: a default Windows console is cp1252 and
+    Same guard as the CLIs elsewhere: a default Windows console is cp1252 and
     raises UnicodeEncodeError on '₹' or '—', which would make a successful send
     look like a crash.
     """

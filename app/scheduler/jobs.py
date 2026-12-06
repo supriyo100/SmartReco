@@ -4,7 +4,6 @@ import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.config import settings
-from app.db.session import wal_checkpoint
 
 log = logging.getLogger("scheduler")
 
@@ -53,10 +52,25 @@ async def drain_outbox():
 
 
 async def nightly_maintenance():
-    """▲A16: WAL checkpoint + orphan event cleanup + SQL↔Chroma reconcile."""
-    await wal_checkpoint()
-    # TODO: DELETE events WHERE user_id IS NULL AND ts < now-90d
-    # TODO: reconcile products.content_hash vs Chroma metadata
+    """Drop anonymous behaviour events older than 90 days.
+
+    Anonymous events are only useful until they are stitched to an account at
+    login; after 90 days that is not going to happen, and keeping them is
+    retained personal data with no purpose.
+    """
+    from datetime import datetime, timedelta
+
+    from sqlalchemy import delete
+
+    from app.db.models import Event
+    from app.db.session import session_scope
+
+    cutoff = datetime.utcnow() - timedelta(days=90)
+    try:
+        async with session_scope() as s:
+            await s.execute(delete(Event).where(Event.user_id.is_(None), Event.ts < cutoff))
+    except Exception:
+        log.exception("nightly maintenance failed")
 
 
 async def daily_digest():

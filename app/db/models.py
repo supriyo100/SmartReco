@@ -1,7 +1,9 @@
 from datetime import datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
+    Computed,
     Boolean,
     DateTime,
     Float,
@@ -12,7 +14,20 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.config import settings
+
+# Weighted full-text document for hybrid search: title outranks category/tags,
+# which outrank the description. A STORED generated column, so it can never
+# drift from the row it is computed from (the job SQLite needed triggers for).
+SEARCH_TSV_EXPR = (
+    "setweight(to_tsvector('english', coalesce(title, '')), 'A') || "
+    "setweight(to_tsvector('english', coalesce(category, '') || ' ' || "
+    "coalesce(tags::text, '')), 'B') || "
+    "setweight(to_tsvector('english', coalesce(description, '')), 'C')"
+)
 
 
 class Base(DeclarativeBase):
@@ -57,6 +72,48 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow,
                                                  onupdate=datetime.utcnow)
+    search_tsv: Mapped[str | None] = mapped_column(
+        TSVECTOR, Computed(SEARCH_TSV_EXPR, persisted=True), nullable=True)
+    __table_args__ = (Index("ix_products_search_tsv", "search_tsv", postgresql_using="gin"),)
+
+
+class Chunk(Base):
+    """One retrievable passage of a course, with its embedding.
+
+    Lives in the same database and the same transaction as the product it
+    belongs to — which is the whole reason the Chroma-era outbox no longer
+    exists: there is no second store to converge with.
+    """
+    __tablename__ = "chunks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    ord: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String, default="")
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(Vector(settings.EMBED_DIM))
+    __table_args__ = (
+        Index("ix_chunks_embedding_hnsw", "embedding", postgresql_using="hnsw",
+              postgresql_with={"m": 16, "ef_construction": 64},
+              postgresql_ops={"embedding": "vector_cosine_ops"}),
+    )
+
+
+class PendingApproval(Base):
+    """An outbound action held for a human decision (harness: Human Approval).
+
+    `payload` is everything the executor needs to perform the action later, so
+    an approval days after the request does exactly what was asked then.
+    """
+    __tablename__ = "pending_approvals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String, index=True)
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String, default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    decided_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")
 
 
 class Enrollment(Base):
@@ -312,7 +369,6 @@ class VectorOutbox(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    # ▲A6 composite index created in init_db.py
 
 
 class AgentRun(Base):

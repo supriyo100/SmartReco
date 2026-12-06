@@ -336,16 +336,11 @@ class _Stub:
 
 # --- end to end: the replay path -------------------------------------------
 
-_catalog_ready = False
-
-
 async def _catalog():
+    """Seed per test: every test starts from empty tables (conftest `db`)."""
     from evals.replay import seed_catalog
 
-    global _catalog_ready
-    if not _catalog_ready:
-        assert await seed_catalog("data/data_1") > 0
-        _catalog_ready = True
+    assert await seed_catalog("data/data_1") > 0
 
 
 async def test_replay_returns_top_k_from_the_real_catalog(db):

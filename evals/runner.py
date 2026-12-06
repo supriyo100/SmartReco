@@ -16,7 +16,6 @@ import argparse
 import asyncio
 import json
 import os
-import pathlib
 import sys
 from datetime import datetime, timezone
 
@@ -25,11 +24,9 @@ from datetime import datetime, timezone
 # suite run left 36 fixture products in the dev catalog, visible on the browse
 # page and in digest emails. Set before any `app.*` import, which is what
 # binds the engine.
-if not os.environ.get("EVAL_INHERIT_DB"):
-    os.environ.setdefault("ENV", "test")
-    os.environ.setdefault("SCHEDULER_ENABLED", "false")
-    _EVAL_DB = pathlib.Path("data/eval_smartreco.db")
-    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///./{_EVAL_DB.as_posix()}"
+from evals import _db  # noqa: E402
+
+_EVAL_URL = None if os.environ.get("EVAL_INHERIT_DB") else _db.configure()
 
 from evals import metrics  # noqa: E402
 from evals.baselines import ABLATIONS, SYSTEMS  # noqa: E402
@@ -40,14 +37,8 @@ TOP_K = 5
 
 
 async def _prepare(fresh: bool) -> int:
-    from app.db.models import Base
-    from app.db.session import engine
-
-    if fresh and "eval_smartreco" in str(engine.url):
-        for suffix in ("", "-wal", "-shm"):
-            pathlib.Path("data/eval_smartreco.db" + suffix).unlink(missing_ok=True)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    if fresh and _EVAL_URL:
+        await asyncio.to_thread(_db.reset_schema, _EVAL_URL)
     return await seed_catalog()
 
 
@@ -285,7 +276,7 @@ async def main_async(args: argparse.Namespace) -> int:
 
 def main() -> int:
     # The default Windows console is cp1252 and cannot encode the em dashes
-    # and middots this report uses — the same trap `app.db.init_db` hits with
+    # and middots this report uses — a trap every console script hits with
     # its check mark. A report that crashes on the box it is meant to be run
     # on is not a report, so force the stream rather than asking every reader
     # to set PYTHONIOENCODING first.
