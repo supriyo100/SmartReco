@@ -36,3 +36,4 @@ chroma_data/
 .superpowers/
 .aws/
 *.egg-info/
+.demo_video_clips/

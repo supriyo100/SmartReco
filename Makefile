@@ -56,5 +56,5 @@ eval-check:    ## CI gate: non-zero exit when a metric drops below its floor
 eval-personas:
 	$(PY) -m evals.runner --check
 
-demo-video:    ## needs `make up-full` and a seeded catalog
+demo-video:    ## needs the app running (make up-obs / dev) and a seeded catalog
 	$(PY) -m scripts.demo_video
