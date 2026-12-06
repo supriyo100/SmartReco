@@ -154,8 +154,11 @@ async def complete(*, kind: str, messages: list[dict],
 
     from app.observability import llm_generation, record_llm_usage
 
-    with tracer.start_as_current_span(f"llm.{kind}") as span,             llm_generation(f"llm.{kind}", model=model_tier, input=msgs,
-                           version=prompt.ref if prompt else None) as generation:
+    with (
+        tracer.start_as_current_span(f"llm.{kind}") as span,
+        llm_generation(f"llm.{kind}", model=model_tier, input=msgs,
+                       version=prompt.ref if prompt else None) as generation,
+    ):
         span.set_attribute("gen_ai.operation.name", "chat")
         span.set_attribute("smartreco.llm.kind", kind)
         span.set_attribute("smartreco.llm.tier", model_tier)
