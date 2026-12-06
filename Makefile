@@ -1,54 +1,59 @@
-.PHONY: dev seed test lint init validate catalogue ingest \
-        eval eval-ablate eval-check eval-semantic
+.PHONY: up up-obs up-full down logs infra migrate seed dev catalog test lint eval eval-check eval-personas demo-video
 
-# Override to point every target at your own course files, e.g.:
-#   make ingest DATA_DIR=data/my_courses
-DATA_DIR ?= data/data_1
+# Every DB-touching target points at the compose Postgres by default.
+DATABASE_URL ?= postgresql+psycopg://smartreco:smartreco@localhost:5432/smartreco
+TEST_DATABASE_URL ?= postgresql+psycopg://smartreco:smartreco@localhost:5432/smartreco_test
+CATALOG ?= synthetic
+PY ?= uv run python
+export DATABASE_URL TEST_DATABASE_URL CATALOG
 
-init:
-	python -m app.db.init_db
+# ---- stack --------------------------------------------------------------
+up:            ## app + postgres + redis
+	docker compose up -d --build
+
+up-obs:        ## + otel-collector + jaeger
+	docker compose --profile obs up -d --build
+
+up-full:       ## + langfuse (heavy: ~4-6 GB RAM)
+	docker compose --profile obs --profile llmobs up -d --build
+
+down:
+	docker compose --profile obs --profile llmobs down
+
+logs:
+	docker compose logs -f app
+
+# ---- local dev: postgres + redis in compose, app on the host -----------
+infra:
+	docker compose up -d postgres redis
+
+migrate:
+	$(PY) -m alembic upgrade head
 
 seed:
-	python -m app.db.seed
-
-# Run after EVERY curated course — structure (course.schema.json) + curation
-# rules. Errors block ingest; warnings are prompts to confirm, not to silence.
-validate:
-	python data/data_1/validate_seed.py $(DATA_DIR)
-
-# One summary row per course -> data/courses_catalogue.json. The curation
-# TRACKER (what is in the catalog, what is still wrong with it) — not to be
-# confused with data/catalog.index.json, the runtime Tier-3 document lookup that
-# ingest writes. `--check` fails when the tracker is stale, e.g. after a cohort
-# date silently passes into history.
-catalogue:
-	python -m app.catalog.catalogue $(DATA_DIR)
-
-# Chunk -> embed (batched) -> Chroma, plus data/catalog.index.json for Tier-3
-# generate-time injection. --dry-run needs no Mesh key.
-ingest: validate catalogue
-	python -m app.catalog.ingest $(DATA_DIR) --allow-pending
+	$(PY) -m app.rag.ingest --catalog $(CATALOG)
 
 dev:
-	uvicorn app.main:app --reload --workers 1
+	$(PY) -m uvicorn app.main:app --reload --workers 1
 
+catalog:       ## regenerate the synthetic catalog (deterministic)
+	$(PY) scripts/gen_synthetic_catalog.py
+
+# ---- quality ------------------------------------------------------------
 test:
-	python -m pytest tests/ -q
-
-# The evaluation. `eval-check` is the CI gate: it exits non-zero when a
-# persona's declared expectation stops holding, so a ranking regression fails
-# a build instead of quietly changing a number in the README.
-eval:
-	python -m evals.runner
-
-eval-ablate:
-	python -m evals.runner --ablate
-
-eval-check:
-	python -m evals.runner --check
-
-eval-semantic:
-	python -m evals.runner --semantic
+	$(PY) -m pytest -q
 
 lint:
-	ruff check app/ evals/ tests/
+	uv run ruff check app/ evals/ tests/ scripts/
+
+eval:          ## golden-set retrieval evaluation (prints the README table)
+	$(PY) -m evals.golden
+
+eval-check:    ## CI gate: non-zero exit when a metric drops below its floor
+	$(PY) -m evals.golden --check
+
+eval-personas:
+	$(PY) -m evals.runner --check
+
+demo-video:    ## needs `make up-full` and a seeded catalog
+	$(PY) -m scripts.demo_video

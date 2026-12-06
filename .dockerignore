@@ -2,26 +2,21 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
-
 .git/
 .env
-
-# Runtime state — the image creates these fresh; a stale local copy shouldn't
-# leak into the build context.
-chroma_data/
-data/*.db
-data/*.db-wal
-data/*.db-shm
-data/test_smartreco.db*
-data/catalog.index.json
+.aws/
+.claude/
+.superpowers/
+*.egg-info/
+data/*.db*
 data/resumes/
 data/outbox_mail/
-
-# Graph tooling output and hackathon scratch, not part of the app.
+data/catalog.index.json
+chroma_data/
 graphify-out/
-Experiment/
-evals/
-
+fastapi/
+docs/assets/demo.*
 node_modules/
