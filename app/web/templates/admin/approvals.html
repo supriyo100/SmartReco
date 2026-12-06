@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Approvals — SmartReco admin{% endblock %}
+{% block content %}
+<section>
+  <h1>Approvals</h1>
+  <p class="muted">Automated jobs propose actions with outside effects (re-engagement email);
+  nothing is sent until an admin approves it here. Each decision is applied once, and the
+  action re-checks its preconditions when it runs.</p>
+
+  <h2>Pending ({{ pending|length }})</h2>
+  {% if pending %}
+  <table class="grid">
+    <tr><th>#</th><th>Kind</th><th>Payload</th><th>Queued</th><th></th></tr>
+    {% for a in pending %}
+    <tr>
+      <td>{{ a.id }}</td><td><code>{{ a.kind }}</code></td>
+      <td><code>{{ a.payload }}</code></td>
+      <td>{{ a.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+      <td>
+        <form method="post" action="/admin/approvals/{{ a.id }}/approve" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Approve</button></form>
+        <form method="post" action="/admin/approvals/{{ a.id }}/reject" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Reject</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Nothing waiting.</p>{% endif %}
+
+  <h2>Recently decided</h2>
+  {% if decided %}
+  <table class="grid">
+    <tr><th>#</th><th>Kind</th><th>Status</th><th>By</th><th>When</th><th>Detail</th></tr>
+    {% for a in decided %}
+    <tr>
+      <td>{{ a.id }}</td><td><code>{{ a.kind }}</code></td><td>{{ a.status }}</td>
+      <td>{{ a.decided_by }}</td>
+      <td>{{ a.decided_at.strftime('%Y-%m-%d %H:%M') if a.decided_at else '' }}</td>
+      <td class="muted small">{{ a.error }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No decisions yet.</p>{% endif %}
+  <p><a href="/admin">← Dashboard</a></p>
+</section>
+{% endblock %}

@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from redis.exceptions import RedisError
 
 from app.admin.routes import router as admin_router
+from app.approvals.routes import router as approvals_router
 from app.auth.deps import identity_middleware, verify_csrf
 from app.auth.routes import api_router as auth_api_router
 from app.auth.routes import router as auth_router
@@ -65,6 +66,7 @@ csrf = [Depends(verify_csrf)]
 app.include_router(auth_api_router)
 app.include_router(auth_router, dependencies=csrf)
 app.include_router(admin_router, dependencies=csrf)   # every route behind require_role("admin")
+app.include_router(approvals_router, dependencies=csrf)
 app.include_router(web_router, dependencies=csrf)
 app.include_router(profile_router, dependencies=csrf)
 app.include_router(tracking_router)

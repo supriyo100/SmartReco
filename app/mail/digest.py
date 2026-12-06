@@ -123,15 +123,17 @@ async def run_digest(force: bool = False, user_id: int | None = None) -> dict:
 
 
 async def run_reengage(force: bool = False) -> dict:
-    """Sweep idle users. Same failure discipline as the digest.
+    """Sweep idle users and QUEUE a re-engagement mail for each, for an admin
+    to approve at /admin/approvals (app/approvals). Nothing is sent here.
 
-    Not idempotent through DigestLog: `send_reengage` is self-limiting because
-    a user who receives one and comes back is no longer idle, and one who does
-    not come back stays idle — so this is scheduled weekly rather than daily.
+    Eligibility is checked with a dry run of `send_reengage` (idle, opted in,
+    something specific to say), and a user who already has a pending approval
+    is not queued twice. The executor re-checks at send time.
     """
+    from app.approvals.service import enqueue, has_pending
     from app.mail.messages import send_reengage
 
-    report = {"considered": 0, "sent": 0, "stored": 0, "skipped": 0, "failed": 0}
+    report = {"considered": 0, "queued": 0, "skipped": 0, "failed": 0}
     async with session_scope() as s:
         user_ids = list((await s.execute(
             select(User.id).where(User.is_active.is_(True),
@@ -141,19 +143,20 @@ async def run_reengage(force: bool = False) -> dict:
     for uid in user_ids:
         report["considered"] += 1
         try:
-            result = await send_reengage(uid, force=force)
+            plan = await send_reengage(uid, force=force, dry_run=True)
         except Exception:
-            log.exception("reengage failed for user_id=%s", uid)
+            log.exception("reengage check failed for user_id=%s", uid)
             report["failed"] += 1
             continue
-        if result.mode == "skipped":
+        if plan.mode != "planned":
             report["skipped"] += 1
             continue
-        if not result.ok:
-            report["failed"] += 1
-            continue
-        report["sent" if result.sent else "stored"] += 1
-        await asyncio.sleep(SEND_GAP_S)
+        async with session_scope() as s:
+            if await has_pending(s, "reengage_email", "user_id", uid):
+                report["skipped"] += 1
+                continue
+            await enqueue(s, "reengage_email", {"user_id": uid, "reason": plan.detail})
+        report["queued"] += 1
 
-    log.info("reengage run: %s", report)
+    log.info("reengage sweep: %s", report)
     return report

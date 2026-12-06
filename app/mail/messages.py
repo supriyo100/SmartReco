@@ -251,13 +251,17 @@ async def send_ats_report(user_id: int, force: bool = False) -> SendResult:
 
 # --- 4. re-engagement -------------------------------------------------------
 
-async def send_reengage(user_id: int, force: bool = False) -> SendResult:
+async def send_reengage(user_id: int, force: bool = False,
+                        dry_run: bool = False) -> SendResult:
     """Nudge a user who has gone quiet, anchored on what they last looked at.
 
     Sends nothing if there is nothing specific to say. A nudge that can't name
     a course the person actually opened is a "we miss you" mail, which is the
     genre people mark as spam — and a spam complaint costs the sending domain
     far more than one skipped send.
+
+    `dry_run=True` runs every check and returns mode "planned" instead of
+    sending — the weekly sweep uses it to decide what to queue for approval.
     """
     cutoff_days = settings.REENGAGE_AFTER_DAYS
     cutoff = datetime.utcnow() - timedelta(days=cutoff_days)
@@ -310,6 +314,9 @@ async def send_reengage(user_id: int, force: bool = False) -> SendResult:
             return SendResult(True, "skipped", "nothing specific to say")
 
         days_since = max(1, (datetime.utcnow() - last_ts).days)
+        if dry_run:
+            return SendResult(True, "planned",
+                              f"idle {days_since}d, last viewed {cards[0]['p'].title}")
 
     ctx = {
         "greeting_name": _first_name(profile, user.email),
