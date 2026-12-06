@@ -58,6 +58,8 @@ def fake_llm(monkeypatch):
         async def create(**kw):
             calls.append(kw)
             content = replies[min(len(calls), len(replies)) - 1]
+            if isinstance(content, Exception):
+                raise content
             return SimpleNamespace(
                 model=model,
                 choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
@@ -78,6 +80,28 @@ async def test_complete_repairs_invalid_json_once(fake_llm):
     assert r.parsed == _Out(answer="ok", score=3)
     assert len(fake.calls) == 2
     assert "did not match" in fake.calls[1]["messages"][-1]["content"]
+
+
+class _JsonValidateFailed(Exception):
+    """What Groq's json_object mode raises (HTTP 400) instead of returning bad JSON."""
+    status_code = 400
+
+    def __init__(self):
+        super().__init__("Error code: 400 - {'error': {'code': 'json_validate_failed'}}")
+
+
+async def test_complete_repairs_when_provider_rejects_its_own_json(fake_llm):
+    """A provider-side JSON validation 400 is a structured-output failure, not a
+    provider outage: one repair turn (without response_format), no fallback."""
+    from app.harness.llm import complete
+
+    fake = fake_llm([_JsonValidateFailed(), '{"answer": "ok", "score": 3}'])
+    r = await complete(kind="test", messages=[{"role": "user", "content": "hi"}],
+                       model_tier="fast", principal=None, prompt=None, response_model=_Out)
+    assert r.parsed == _Out(answer="ok", score=3)
+    assert len(fake.calls) == 2
+    assert fake.calls[0]["response_format"] == {"type": "json_object"}
+    assert "response_format" not in fake.calls[1]
 
 
 async def test_complete_gives_up_after_one_repair(fake_llm):

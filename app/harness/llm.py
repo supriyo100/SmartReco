@@ -52,6 +52,16 @@ class StructuredOutputError(ValueError):
     """The reply still failed validation after one repair turn."""
 
 
+class ProviderRejectedJSON(RuntimeError):
+    """The provider validated its own JSON-mode output and refused it (Groq:
+    HTTP 400 `json_validate_failed`). A bad reply, not a provider outage, so it
+    takes the repair path instead of tripping the breaker."""
+
+
+def _is_json_rejection(exc: Exception) -> bool:
+    return getattr(exc, "status_code", None) == 400 and "json_validate_failed" in str(exc)
+
+
 @dataclass
 class LLMResult:
     text: str
@@ -115,6 +125,8 @@ async def _call(messages: list[dict], tier: str, *, kind: str, user_id: int | No
                     attempt=attempt + 1, is_fallback=name != chain[0][0],
                     latency_ms=int((time.perf_counter() - t0) * 1000),
                     status="error", error=f"{type(exc).__name__}: {exc}")
+                if _is_json_rejection(exc):
+                    raise ProviderRejectedJSON(str(exc)) from exc
                 if providers.is_provider_down(exc) or isinstance(exc, TimeoutError):
                     providers.mark_down(name, exc)
                     break
@@ -169,8 +181,18 @@ async def complete(*, kind: str, messages: list[dict],
         parsed: BaseModel | None = None
         resp = provider = None
         for turn in range(2 if response_model is not None else 1):
-            resp, provider = await _call(msgs, model_tier, kind=kind, user_id=user_id,
-                                         timeout_s=timeout_s, **kw)
+            try:
+                resp, provider = await _call(msgs, model_tier, kind=kind, user_id=user_id,
+                                             timeout_s=timeout_s, **kw)
+            except ProviderRejectedJSON as exc:
+                if turn == 1:
+                    raise StructuredOutputError(f"{kind}: provider rejected JSON twice") from exc
+                log.info("%s: provider rejected its JSON-mode reply; repair turn without it", kind)
+                # Let the model answer as text; our own validator judges it.
+                kw.pop("response_format", None)
+                msgs = [*msgs, {"role": "user", "content": get_prompt("json_repair").render(
+                    error="the previous reply was not valid JSON", schema=schema)}]
+                continue
             u = getattr(resp, "usage", None)
             for k in totals:
                 totals[k] += getattr(u, k, 0) or 0
