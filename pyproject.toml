@@ -55,7 +55,6 @@ dependencies = [
     "alembic>=1.13",
     "psycopg[binary,pool]>=3.2",
     "pgvector>=0.3",
-    "aiosqlite>=0.20",          # legacy; removed with Task 3
 
     # ---- Cache / sessions ----
     "redis>=5.0",
@@ -79,7 +78,6 @@ dependencies = [
     "langchain-openai>=1.0",
     "langgraph>=1.0",
     "langgraph-checkpoint-postgres>=2.0",
-    "langgraph-checkpoint-sqlite>=2.0",   # legacy; removed with Task 8
 
     # ---- Retrieval (local ONNX models, no torch) ----
     "fastembed>=0.4",

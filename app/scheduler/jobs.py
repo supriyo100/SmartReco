@@ -1,8 +1,16 @@
-"""APScheduler jobs. SINGLE WORKER ONLY (uvicorn --workers 1) — arch trap #3."""
+"""APScheduler jobs.
+
+Every job body runs under `job_lock` (Redis SET NX EX), so several app
+replicas can each run a scheduler and a job still executes once per slot.
+"""
 import logging
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from app.cache import get_redis
 from app.config import settings
 
 log = logging.getLogger("scheduler")
@@ -27,6 +35,34 @@ def build_scheduler() -> AsyncIOScheduler:
     return sched
 
 
+@asynccontextmanager
+async def job_lock(name: str, ttl_s: int) -> AsyncIterator[bool]:
+    """Yield True if this process holds `lock:{name}` for up to ttl_s seconds.
+
+    Released only by its holder (token compare), so a run that outlived its TTL
+    cannot delete a newer run's lock. Redis down -> False: a skipped run is
+    retried at the next slot, a duplicated digest cannot be unsent.
+    """
+    from redis.exceptions import RedisError
+
+    key, token = f"lock:{name}", uuid.uuid4().hex
+    r = get_redis()
+    try:
+        got = bool(await r.set(key, token, nx=True, ex=ttl_s))
+    except RedisError as exc:
+        log.warning("job %s skipped, lock unavailable: %s", name, exc)
+        got = False
+    try:
+        yield got
+    finally:
+        if got:
+            try:
+                if await r.get(key) == token:
+                    await r.delete(key)
+            except RedisError:
+                pass              # expires on its own
+
+
 async def nightly_maintenance():
     """Drop anonymous behaviour events older than 90 days.
 
@@ -42,11 +78,14 @@ async def nightly_maintenance():
     from app.db.session import session_scope
 
     cutoff = datetime.utcnow() - timedelta(days=90)
-    try:
-        async with session_scope() as s:
-            await s.execute(delete(Event).where(Event.user_id.is_(None), Event.ts < cutoff))
-    except Exception:
-        log.exception("nightly maintenance failed")
+    async with job_lock("nightly", 3600) as held:
+        if not held:
+            return
+        try:
+            async with session_scope() as s:
+                await s.execute(delete(Event).where(Event.user_id.is_(None), Event.ts < cutoff))
+        except Exception:
+            log.exception("nightly maintenance failed")
 
 
 async def daily_digest():
@@ -56,19 +95,25 @@ async def daily_digest():
     mail template can never stop the app from booting — it fails at 16:00 with
     a logged traceback instead of at startup.
     """
-    from app.mail.digest import run_digest
+    from app.mail import digest
 
-    try:
-        await run_digest()
-    except Exception:
-        log.exception("digest run failed")
+    async with job_lock("digest", 3600) as held:
+        if not held:
+            return
+        try:
+            await digest.run_digest()
+        except Exception:
+            log.exception("digest run failed")
 
 
 async def weekly_reengage():
     """Nudge users idle for REENGAGE_AFTER_DAYS days."""
-    from app.mail.digest import run_reengage
+    from app.mail import digest
 
-    try:
-        await run_reengage()
-    except Exception:
-        log.exception("reengage run failed")
+    async with job_lock("reengage", 3600) as held:
+        if not held:
+            return
+        try:
+            await digest.run_reengage()
+        except Exception:
+            log.exception("reengage run failed")

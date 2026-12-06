@@ -212,3 +212,44 @@ async def test_cannot_read_another_users_conversation(client):
     # Ownership failed, so a NEW conversation was started rather than the
     # other user's thread being joined.
     assert r.json()["conversation_id"] != first["conversation_id"]
+
+
+# --- checkpointer --------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_chat_thread_resumes_after_new_agent_instance():
+    """Checkpoints live in Postgres, not in the process: a graph built on a
+    fresh checkpointer (a restarted worker, another replica) continues a thread
+    another instance started — which is what lets a paused HITL run resume."""
+    from typing import Annotated, TypedDict
+
+    from langgraph.graph import END, START, StateGraph
+    from langgraph.graph.message import add_messages
+
+    from app.chat.checkpoint import close_checkpointer, open_checkpointer
+
+    class S(TypedDict):
+        messages: Annotated[list, add_messages]
+
+    def echo(state: S) -> dict:
+        return {"messages": [("ai", f"seen {len(state['messages'])}")]}
+
+    def build(saver):
+        g = StateGraph(S)
+        g.add_node("echo", echo)
+        g.add_edge(START, "echo")
+        g.add_edge("echo", END)
+        return g.compile(checkpointer=saver)
+
+    cfg = {"configurable": {"thread_id": f"t-{uuid.uuid4().hex}"}}
+    first = await open_checkpointer()
+    await build(first).ainvoke({"messages": [("user", "turn one")]}, cfg)
+    await close_checkpointer(first)
+
+    second = await open_checkpointer()
+    try:
+        out = await build(second).ainvoke({"messages": [("user", "turn two")]}, cfg)
+    finally:
+        await close_checkpointer(second)
+    texts = [m.content for m in out["messages"]]
+    assert texts == ["turn one", "seen 1", "turn two", "seen 3"]

@@ -290,7 +290,6 @@ def _offline_reply(message: str, courses: list[Product], context: str) -> str:
 
 _agent = None
 _agent_lock: asyncio.Lock | None = None
-_checkpointer_cm = None   # kept alive for the process's life — see _build_agent
 
 
 async def _get_agent():
@@ -298,7 +297,7 @@ async def _get_agent():
 
     Reached only from the branch of `answer()` guarded by
     `any_chat_provider()` — the offline path returns before this is ever
-    called, so the LangChain import graph and the checkpointer's sqlite file
+    called, so the LangChain import graph and the Postgres checkpointer
     stay untouched by the (offline-by-design) test suite, same as `chain()`
     never touching the network under `ENV=test` today.
     """
@@ -314,8 +313,6 @@ async def _get_agent():
 
 
 async def _build_agent():
-    import pathlib
-
     from langchain.agents import create_agent
     from langchain.agents.middleware import (
         HumanInTheLoopMiddleware,
@@ -324,17 +321,14 @@ async def _build_agent():
         ToolCallLimitMiddleware,
         ToolRetryMiddleware,
     )
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
     from app.agent.langchain_bridge import build_chat_models, mesh_fallback_middleware
     from app.agent.pii import ADDRESS_PATTERN, PHONE_PATTERN
     from app.chat.agent_middleware import chat_system_prompt, enforce_grounding, offline_reply
+    from app.chat.checkpoint import get_checkpointer
     from app.chat.tools import CHAT_TOOLS, ChatContext
 
-    global _checkpointer_cm
-    pathlib.Path("data").mkdir(exist_ok=True)
-    _checkpointer_cm = AsyncSqliteSaver.from_conn_string("data/chat_checkpoints.sqlite")
-    checkpointer = await _checkpointer_cm.__aenter__()
+    checkpointer = await get_checkpointer()
 
     # `model=` is what create_agent needs a BaseChatModel instance for up
     # front; mesh_fallback_middleware does the actual per-call provider

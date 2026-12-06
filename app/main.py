@@ -31,6 +31,10 @@ async def lifespan(app: FastAPI):
     # check below, or a key saved yesterday is ignored until this reads it.
     await load_persisted_settings()
 
+    # One pool for LangGraph chat checkpoints (HITL pauses survive restarts).
+    from app.chat import checkpoint
+    await checkpoint.get_checkpointer()
+
     writer = asyncio.create_task(writer_loop())
     scheduler = None
     if settings.SCHEDULER_ENABLED:
@@ -43,6 +47,7 @@ async def lifespan(app: FastAPI):
     if scheduler:
         scheduler.shutdown(wait=False)
     writer.cancel()
+    await checkpoint.shutdown()
 
 
 app = FastAPI(title="SmartReco", lifespan=lifespan)
