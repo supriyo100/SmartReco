@@ -3,7 +3,7 @@
     python -m evals.runner                  # lexical retrieval, no key needed
     python -m evals.runner --json           # machine-readable, for CI
     python -m evals.runner --ablate         # does each ranking weight earn it?
-    python -m evals.runner --semantic       # real Chroma/Mesh retrieval
+    python -m evals.runner --semantic       # real pgvector hybrid retrieval
     python -m evals.runner --check          # non-zero exit if an expectation fails
 
 This is the command every performance number in the README must be

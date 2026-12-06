@@ -393,7 +393,7 @@ class LLMCallLog(Base):
     __tablename__ = "llm_call_log"
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String)             # fast | fast_fallback | writer | chat
-    provider: Mapped[str] = mapped_column(String)          # mesh | groq | ollama
+    provider: Mapped[str] = mapped_column(String)          # primary | local
     model: Mapped[str] = mapped_column(String, default="")
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     conversation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -420,12 +420,12 @@ class DigestLog(Base):
 
 
 class Setting(Base):
-    """Admin-editable runtime config (Mesh API key, model names) that
+    """Admin-editable runtime config (provider API key, model names) that
     overrides the .env value the process booted with.
 
     Kept separate from the User/Product tables because it is small,
     key-value, and read at startup rather than per-request. `value` holds
-    ciphertext when `is_encrypted` is true (the Mesh key — see
+    ciphertext when `is_encrypted` is true (the provider key — see
     app/admin/secrets_store.py, which is the only place that encrypts,
     decrypts, or masks it) and plain text otherwise (model names are not
     secret and are shown in full in the admin UI).

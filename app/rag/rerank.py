@@ -29,10 +29,22 @@ import logging
 import math
 import re
 
+from pydantic import BaseModel
+
 from app.config import settings
 from app.db.models import Product
 
-log = logging.getLogger("chat.rerank")
+
+class _Score(BaseModel):
+    id: int
+    score: int
+
+
+class LLMScores(BaseModel):
+    """What RERANK_MODE=llm requires back from the model."""
+    scores: list[_Score]
+
+log = logging.getLogger("rag.rerank")
 
 # Terms that carry no topical signal in this domain. Deliberately a different
 # list from retrieval's _STOPWORDS: that one protects an FTS5 query from
@@ -217,7 +229,7 @@ async def _llm_rerank(query: str, candidates: list[Product],
                       top_k: int) -> list[Product] | None:
     """One structured call that scores each candidate 0-10 for this query.
 
-    Returns None — never raises — when Mesh is off or the call fails, so the
+    Returns None — never raises — when no provider is configured or the call fails, so the
     caller can degrade. Scoring is asked of the model rather than ordering:
     a model returning a permutation tends to drop or duplicate ids, while
     per-item scores are checked and reordered in Python.
@@ -232,38 +244,15 @@ async def _llm_rerank(query: str, candidates: list[Product],
         f"{(p.description or '')[:settings.PROMPT_DESCRIPTION_CHARS]}"
         for p in candidates
     )
-    schema = {
-        "type": "object",
-        "properties": {
-            "scores": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "id": {"type": "integer"},
-                        "score": {"type": "integer"},
-                    },
-                    "required": ["id", "score"],
-                    "additionalProperties": False,
-                },
-            }
-        },
-        "required": ["scores"],
-        "additionalProperties": False,
-    }
-    messages = [
-        {"role": "system",
-         "content": "Score how well each course answers the user's question. "
-                    "0 = irrelevant, 10 = exactly what they asked for. Judge "
-                    "topical fit only — ignore price, rating and popularity. "
-                    "Score every id you are given, exactly once."},
-        {"role": "user", "content": f"QUESTION: {query}\n\nCOURSES:\n{listing}"},
-    ]
-
+    messages = [{"role": "user", "content": f"QUESTION: {query}\n\nCOURSES:\n{listing}"}]
     try:
-        from app.agent.mesh import structured_call
+        from app.harness.llm import complete
+        from app.harness.prompts import get_prompt
 
-        parsed, _model, _fb = await structured_call(messages, schema, "rerank")
+        result = await complete(kind="rerank", messages=messages, model_tier="fast",
+                                principal=None, prompt=get_prompt("rerank_score"),
+                                response_model=LLMScores, temperature=0)
+        parsed = result.parsed.model_dump()
     except Exception as exc:
         log.warning("rerank: llm scoring failed (%s)", exc)
         return None

@@ -66,7 +66,7 @@ async def send(payload: ChatIn, request: Request,
                                             session_id=session_id)
     message = payload.message.strip()
 
-    result = await answer(user.id, conv.id, message)
+    result = await answer(user.id, conv.id, message, role=user.role)
 
     if result.get("interrupt"):
         # HumanInTheLoopMiddleware paused the run. The user's message is
@@ -156,7 +156,7 @@ async def resume(payload: ChatResumeIn, user: User = Depends(require_user), db: 
 
     pending = conv.pending_interrupt
     result = await agent_resume(conv.id, pending["thread_id"], payload.decision,
-                                payload.message)
+                                payload.message, user_id=user.id, role=user.role)
 
     if result.get("interrupt"):
         # Approving one action can itself trigger another pause (e.g. a

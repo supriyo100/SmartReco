@@ -1,8 +1,8 @@
 """Admin-editable secrets and models: DB-persisted, write-through to .env,
 applied to the live process immediately — no restart needed.
 
-Why not hash the Mesh key: hashing is one-way, and the key has to be sent
-back to Mesh as a Bearer token on every call, so it must be recoverable, not
+Why not hash the provider key: hashing is one-way, and the key has to be sent
+back to the provider as a Bearer token on every call, so it must be recoverable, not
 just verifiable. It is encrypted instead (Fernet, key derived from
 SECRET_KEY) and only ever shown to the admin UI as a masked preview
 (`mask()`) — the plaintext round-trips to the browser once, at the moment it
@@ -33,8 +33,8 @@ log = logging.getLogger("admin.secrets")
 
 ENV_PATH = Path(".env")
 
-SECRET_KEYS = {"MESH_API_KEY", "SMTP_PASS"}
-MODEL_KEYS = {"MODEL_FAST", "MODEL_FAST_FALLBACK", "MODEL_WRITER", "EMBED_MODEL"}
+SECRET_KEYS = {"PRIMARY_API_KEY", "SMTP_PASS"}
+MODEL_KEYS = {"MODEL_FAST", "MODEL_WRITER"}
 SMTP_KEYS = {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "MAIL_FROM", "MAIL_FROM_NAME"}
 
 
@@ -97,34 +97,24 @@ async def _persist(key: str, value: str, *, encrypted: bool) -> None:
         await s.commit()
 
 
-async def set_mesh_api_key(raw_key: str) -> None:
-    """Persist and apply a new Mesh key everywhere it's read from: DB
-    (encrypted), .env (write-through), the live `settings` singleton, and the
-    cached client in app/agent/providers.py — which is otherwise built once
-    and reused, so without the reset the new key would sit unused until the
-    process restarted.
-    """
-    from app.agent.providers import reset_mesh_client
+async def set_primary_api_key(raw_key: str) -> None:
+    """Persist and apply a new primary-provider key everywhere it is read:
+    DB (encrypted), .env (write-through), the live `settings`, and the cached
+    client in app/agent/providers.py (reset, or the old key stays in use)."""
+    from app.agent.providers import reset_clients
 
     raw_key = raw_key.strip()
-    await _persist("MESH_API_KEY", raw_key, encrypted=True)
-    _update_env_file({"MESH_API_KEY": raw_key})
-    settings.MESH_API_KEY = raw_key
-    reset_mesh_client()
-    log.info("Mesh API key updated by admin (masked: %s)", mask(raw_key))
+    await _persist("PRIMARY_API_KEY", raw_key, encrypted=True)
+    _update_env_file({"PRIMARY_API_KEY": raw_key})
+    settings.PRIMARY_API_KEY = raw_key
+    reset_clients()
+    log.info("primary API key updated by admin (masked: %s)", mask(raw_key))
 
 
-async def set_models(*, model_fast: str, model_fast_fallback: str,
-                     model_writer: str, embed_model: str) -> None:
+async def set_models(*, model_fast: str, model_writer: str) -> None:
     """Model names aren't secret — persisted plain, applied in-memory
-    immediately. No client reset needed: app/agent/providers.chain() reads
-    settings.MODEL_* fresh on every call rather than caching them."""
-    values = {
-        "MODEL_FAST": model_fast.strip(),
-        "MODEL_FAST_FALLBACK": model_fast_fallback.strip(),
-        "MODEL_WRITER": model_writer.strip(),
-        "EMBED_MODEL": embed_model.strip(),
-    }
+    immediately. providers.chain() reads settings.MODEL_* on every call."""
+    values = {"MODEL_FAST": model_fast.strip(), "MODEL_WRITER": model_writer.strip()}
     values = {k: v for k, v in values.items() if v}
     for k, v in values.items():
         await _persist(k, v, encrypted=False)
@@ -141,7 +131,7 @@ async def set_smtp_settings(*, smtp_host: str, smtp_port: int, smtp_user: str,
     smtp_pass is optional per-call: a blank submission leaves the stored
     password untouched, so an admin can fix the host or account without
     retyping a secret that's already sitting encrypted in the DB and .env —
-    mirroring how the Mesh key form treats blanks as "unchanged", not "clear".
+    mirroring how the API key form treats blanks as "unchanged", not "clear".
     """
     values = {
         "SMTP_HOST": smtp_host.strip(),
@@ -168,12 +158,12 @@ async def set_smtp_settings(*, smtp_host: str, smtp_port: int, smtp_user: str,
 
 async def load_persisted_settings() -> None:
     """Replay DB-saved overrides on top of whatever .env loaded at import
-    time. Called once from the app lifespan, before the Mesh model check —
-    a key saved from the admin UI must win over a stale .env."""
+    time. Called once from the app lifespan, before the model check — a key
+    saved from the admin UI must win over a stale .env."""
     async with session_scope() as s:
         rows = (await s.execute(select(Setting))).scalars().all()
 
-    changed_mesh_key = False
+    changed_key = False
     for row in rows:
         if row.key not in (SECRET_KEYS | MODEL_KEYS | SMTP_KEYS):
             continue
@@ -181,9 +171,9 @@ async def load_persisted_settings() -> None:
         if not value:
             continue
         setattr(settings, row.key, int(value) if row.key == "SMTP_PORT" else value)
-        if row.key == "MESH_API_KEY":
-            changed_mesh_key = True
+        if row.key == "PRIMARY_API_KEY":
+            changed_key = True
 
-    if changed_mesh_key:
-        from app.agent.providers import reset_mesh_client
-        reset_mesh_client()
+    if changed_key:
+        from app.agent.providers import reset_clients
+        reset_clients()

@@ -12,7 +12,6 @@ import uuid
 
 import jwt
 import pytest
-import redis.exceptions
 
 from tests._http import http_client
 
@@ -23,22 +22,6 @@ PW = "hunter2hunter2"
 async def client():
     async with http_client() as c:
         yield c
-
-
-@pytest.fixture
-def broken_redis(monkeypatch):
-    """A Redis whose every call fails the way a dead server does."""
-    import app.cache as cache
-
-    class _Down:
-        def __getattr__(self, name):
-            def _fail(*_a, **_k):
-                raise redis.exceptions.ConnectionError("redis is down")
-            return _fail
-
-    def _break():
-        monkeypatch.setattr(cache, "_client", _Down())
-    return _break
 
 
 async def _register(c) -> str:

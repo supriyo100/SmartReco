@@ -23,54 +23,23 @@ from __future__ import annotations
 
 import logging
 
+from pydantic import BaseModel
+
 from app.config import settings
 from app.db.models import Product
 
 log = logging.getLogger("agent.generate")
 
-SYSTEM = """You write course recommendations for a career-advice platform.
+class ItemCopy(BaseModel):
+    product_id: int
+    hook: str
+    reason: str
 
-You are given a RANKED set of courses that has already been chosen for this \
-user by a deterministic scorer, plus the facts that scored them. Your job is \
-the words, not the selection.
 
-RULES:
-1. Never add, remove or reorder a course. Write about exactly the ones given, \
-in the order given.
-2. Never invent a fact. Prices, levels, titles and skills come from the data \
-below and nowhere else.
-3. `hook` — one sentence, max 90 characters, about why THIS person. Lead with \
-their evidence: a resume gap, a category they have been reading, their stated \
-goal. Not "great course for beginners".
-4. `reason` — one or two sentences, max 220 characters, on what it changes for \
-them. Concrete: the skill it adds, the gap it closes, the role it moves them \
-toward.
-5. `narrative` — 2 sentences, max 260 characters, on the set as a whole and \
-the order to take it in. No greeting, no "based on your profile".
-6. Plain, direct, warm. No marketing language, no exclamation marks, no \
-"unlock" or "supercharge" or "dive into"."""
-
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "narrative": {"type": "string"},
-        "items": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "product_id": {"type": "integer"},
-                    "hook": {"type": "string"},
-                    "reason": {"type": "string"},
-                },
-                "required": ["product_id", "hook", "reason"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["narrative", "items"],
-    "additionalProperties": False,
-}
+class RecommendationCopy(BaseModel):
+    """What the writer model must return (validated; one repair turn on failure)."""
+    narrative: str
+    items: list[ItemCopy]
 
 
 def confidence(terms: dict, score: float) -> float:
@@ -231,7 +200,6 @@ async def run(user_id: int, ranked: list[dict], facts: dict) -> dict:
         profile_lines.append(f"Budget: at most ₹{int(facts['budget_max']):,}")
 
     messages = [
-        {"role": "system", "content": SYSTEM},
         {"role": "user",
          "content": "THIS USER:\n" + ("\n".join(profile_lines) or "Nothing known yet.")
                     + f"\n\nTHE RANKED SET (write about exactly these, in this "
@@ -239,9 +207,15 @@ async def run(user_id: int, ranked: list[dict], facts: dict) -> dict:
     ]
 
     try:
-        from app.agent.mesh import writer_call
+        from app.auth.tokens import Principal
+        from app.harness.llm import complete
+        from app.harness.prompts import get_prompt
 
-        parsed, model = await writer_call(messages, SCHEMA)
+        result = await complete(kind="recommend", messages=messages, model_tier="writer",
+                                principal=Principal(user_id, "user", ""),
+                                prompt=get_prompt("recommend_explain"),
+                                response_model=RecommendationCopy, temperature=0.7)
+        parsed, model = result.parsed.model_dump(), result.model
     except Exception as exc:
         log.warning("generate: model call failed (%s) — using templates",
                     type(exc).__name__)

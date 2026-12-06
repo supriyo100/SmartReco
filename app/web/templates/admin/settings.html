@@ -3,98 +3,59 @@
 {% block content %}
 <section>
   <h1>API &amp; models</h1>
-  <p class="muted">Mesh is the primary LLM provider for every chat turn and recommendation
-  (Groq/Ollama are fallbacks only — see app/agent/providers.py). Changes here apply
-  immediately, no restart needed, and are written to <code>.env</code> so they survive one.</p>
+  <p class="muted">LLM calls go to the <b>primary</b> provider (any OpenAI-compatible endpoint,
+  <code>{{ base_url }}</code>), then to a local Ollama daemon if enabled
+  ({{ 'on' if local_enabled else 'off' }}). With neither, every feature uses its deterministic
+  template path. Changes apply immediately and are written to <code>.env</code>.</p>
 
   {% if message %}<p class="ok">{{ message }}</p>{% endif %}
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
-  <h2>Mesh API key</h2>
+  <h2>Primary API key</h2>
   <table class="grid">
     <tr><th>Status</th>
         <td>
-          {% if mesh_configured %}
-            <strong>Configured</strong> — <code>{{ mesh_key_masked }}</code>
+          {% if key_configured %}
+            <strong>Configured</strong> — <code>{{ key_masked }}</code>
           {% else %}
-            <span class="warn">Not set</span> — Mesh calls will fail over to Groq/Ollama
+            <span class="warn">Not set</span> — chat and recommendations use template replies
           {% endif %}
         </td></tr>
   </table>
-  <form method="post" action="/admin/settings/mesh-key" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label for="mesh_api_key" class="sr-only">New Mesh API key</label>
-    <input type="password" id="mesh_api_key" name="mesh_api_key"
-           placeholder="rsk_..." autocomplete="off" required>
+  <form method="post" action="/admin/settings/api-key" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="primary_api_key" class="sr-only">New API key</label>
+    <input type="password" id="primary_api_key" name="primary_api_key"
+           placeholder="gsk_..." autocomplete="off" required>
     <button type="submit">Save key</button>
   </form>
   <p class="muted small">Stored encrypted (Fernet, key derived from SECRET_KEY) in the
-  database and mirrored into <code>MESH_API_KEY</code> in <code>.env</code>. Never shown
-  in full again after saving — only the masked preview above.</p>
+  database and mirrored into <code>PRIMARY_API_KEY</code> in <code>.env</code>. Never shown
+  in full again after saving.</p>
 
   <h2>Models</h2>
-  <p class="muted">Pulled live from <code>GET {{ 'https://api.meshapi.ai/v1' }}/models</code>
-  using the key configured above.
+  <p class="muted">
   {% if not models %}
-    <span class="warn">Could not reach Mesh just now — showing free-text fields instead of a
-    dropdown. Verify the key above, then reload this page.</span>
-  {% endif %}
+    <span class="warn">Could not list models from the provider — free-text fields instead.</span>
+  {% else %}Listed live from <code>{{ base_url }}/models</code>.{% endif %}
   </p>
   <form method="post" action="/admin/settings/models"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <table class="grid">
+      {% for field, label, current in [("model_fast", "Fast (structured calls, re-ranking)", model_fast),
+                                       ("model_writer", "Writer (chat agent, recommendation copy)", model_writer)] %}
       <tr>
-        <th><label for="model_fast">Fast (chat / structured calls)</label></th>
+        <th><label for="{{ field }}">{{ label }}</label></th>
         <td>
           {% if models %}
-            <select id="model_fast" name="model_fast">
-              {% if model_fast not in models %}<option value="{{ model_fast }}" selected>{{ model_fast }} (current, not listed)</option>{% endif %}
-              {% for m in models %}<option value="{{ m }}" {{ 'selected' if m == model_fast }}>{{ m }}</option>{% endfor %}
+            <select id="{{ field }}" name="{{ field }}">
+              {% if current not in models %}<option value="{{ current }}" selected>{{ current }} (current, not listed)</option>{% endif %}
+              {% for m in models %}<option value="{{ m }}" {{ 'selected' if m == current }}>{{ m }}</option>{% endfor %}
             </select>
           {% else %}
-            <input type="text" id="model_fast" name="model_fast" value="{{ model_fast }}">
+            <input type="text" id="{{ field }}" name="{{ field }}" value="{{ current }}">
           {% endif %}
         </td>
       </tr>
-      <tr>
-        <th><label for="model_fast_fallback">Fast fallback (structured-parse retry)</label></th>
-        <td>
-          {% if models %}
-            <select id="model_fast_fallback" name="model_fast_fallback">
-              {% if model_fast_fallback not in models %}<option value="{{ model_fast_fallback }}" selected>{{ model_fast_fallback }} (current, not listed)</option>{% endif %}
-              {% for m in models %}<option value="{{ m }}" {{ 'selected' if m == model_fast_fallback }}>{{ m }}</option>{% endfor %}
-            </select>
-          {% else %}
-            <input type="text" id="model_fast_fallback" name="model_fast_fallback" value="{{ model_fast_fallback }}">
-          {% endif %}
-        </td>
-      </tr>
-      <tr>
-        <th><label for="model_writer">Writer (recommendation generation)</label></th>
-        <td>
-          {% if models %}
-            <select id="model_writer" name="model_writer">
-              {% if model_writer not in models %}<option value="{{ model_writer }}" selected>{{ model_writer }} (current, not listed)</option>{% endif %}
-              {% for m in models %}<option value="{{ m }}" {{ 'selected' if m == model_writer }}>{{ m }}</option>{% endfor %}
-            </select>
-          {% else %}
-            <input type="text" id="model_writer" name="model_writer" value="{{ model_writer }}">
-          {% endif %}
-        </td>
-      </tr>
-      <tr>
-        <th><label for="embed_model">Embeddings</label></th>
-        <td>
-          {% if models %}
-            <select id="embed_model" name="embed_model">
-              {% if embed_model not in models %}<option value="{{ embed_model }}" selected>{{ embed_model }} (current, not listed)</option>{% endif %}
-              {% for m in models %}<option value="{{ m }}" {{ 'selected' if m == embed_model }}>{{ m }}</option>{% endfor %}
-            </select>
-          {% else %}
-            <input type="text" id="embed_model" name="embed_model" value="{{ embed_model }}">
-          {% endif %}
-          <div class="muted small">Unused by retrieval: course search embeds locally with
-          <code>RAG_EMBED_MODEL</code> (app/rag/embed.py).</div>
-        </td>
-      </tr>
+      {% endfor %}
     </table>
     <button type="submit">Save models</button>
   </form>
@@ -156,7 +117,7 @@
     <button type="submit">Save SMTP settings</button>
   </form>
   <p class="muted small">Password stored encrypted (Fernet) in the database and mirrored
-  into <code>.env</code>, same as the Mesh key above. Applied immediately — no restart
+  into <code>.env</code>, same as the API key above. Applied immediately — no restart
   needed, and no client to reset since every send reads these settings fresh.</p>
 
   <p><a href="/admin">← Dashboard</a></p>

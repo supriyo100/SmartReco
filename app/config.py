@@ -6,35 +6,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    MESH_API_KEY: str = ""
-    MESH_BASE_URL: str = "https://api.meshapi.ai/v1"
-    MODEL_FAST: str = "google/gemini-2.5-flash"
-    MODEL_FAST_FALLBACK: str = "openai/gpt-4o-mini"
-    MODEL_WRITER: str = "openai/gpt-4o"
-    EMBED_MODEL: str = "openai/text-embedding-3-small"
+    # --- LLM providers: primary, then local ---------------------------------
+    # PRIMARY is any OpenAI-compatible endpoint (Groq by default; OpenAI,
+    # Together, vLLM work unchanged). LOCAL is an Ollama daemon, opt-in. The
+    # chain is primary -> local; with neither, every LLM feature degrades to
+    # its deterministic template path (app/harness/llm.py: NoProviderAvailable).
+    PRIMARY_API_KEY: str = ""
+    PRIMARY_BASE_URL: str = "https://api.groq.com/openai/v1"
+    MODEL_FAST: str = "openai/gpt-oss-20b"
+    MODEL_WRITER: str = "openai/gpt-oss-120b"
 
-    # --- Groq: the chat fallback when Mesh is down --------------------------
-    # Mesh is the primary by architecture (§7, "ALL LLM calls go through
-    # Mesh"), but "mandatory" cannot mean "the app stops when the account runs
-    # out of balance". Groq is OpenAI-wire-compatible, so the fallback is a
-    # different client and model name, not a different code path.
-    GROQ_API_KEY: str = ""
-    GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
-    GROQ_MODEL_FAST: str = "openai/gpt-oss-120b"
-    GROQ_MODEL_FAST_FALLBACK: str = "openai/gpt-oss-20b"
-    # Must support strict json_schema — qwen3.6 on Groq is json_mode only.
-    GROQ_MODEL_WRITER: str = "openai/gpt-oss-120b"
-
-    # --- Ollama: local fallback when both Mesh and Groq are unavailable -----
-    # Opt-in (default off) — a production box has no local daemon, so probing
-    # for one on every provider chain build would just add a wasted connection
-    # attempt. Turn it on in .env on a machine actually running `ollama serve`.
-    # OpenAI-wire-compatible like Groq, so it slots into the same chain() list
-    # rather than a separate code path. Needs no API key.
     OLLAMA_ENABLED: bool = False
     OLLAMA_BASE_URL: str = "http://localhost:11434/v1"
     OLLAMA_MODEL_FAST: str = "qwen3.5:9b"
-    OLLAMA_MODEL_FAST_FALLBACK: str = "qwen3.5:9b"
     OLLAMA_MODEL_WRITER: str = "qwen3.6:27b"
 
     # --- Chat agent middleware: cost and loop guards -------------------------
@@ -48,21 +32,8 @@ class Settings(BaseSettings):
     CHAT_TOOL_CALL_LIMIT_PER_TURN: int = 4
     CHAT_SEARCH_CALL_LIMIT_PER_TURN: int = 2
 
-    # --- Chat usage budgets ---------------------------------------------------
-    # Mesh ran out of balance mid-build (402 spend_limit_exceeded, no warning
-    # — see providers.py) and the first symptom was every chat turn silently
-    # failing. These are the guardrail that should have made that "you're
-    # near the limit" instead of an outage: checked from `llm_call_log`
-    # (app/agent/telemetry.py) before a turn spends anything, at three
-    # scopes — one thread, one user's day, and the whole platform's day.
-    CHAT_SESSION_TOKEN_LIMIT: int = 20_000
-    CHAT_USER_DAILY_TOKEN_LIMIT: int = 50_000
-    CHAT_GLOBAL_DAILY_TOKEN_LIMIT: int = 300_000
 
 
-    @property
-    def use_groq(self) -> bool:
-        return self.ENV != "test" and bool(self.GROQ_API_KEY)
 
     # --- Postgres connection pool (Task 3) ---------------------------------
     # Explicit, so the numbers are a decision rather than library defaults:
@@ -92,6 +63,7 @@ class Settings(BaseSettings):
     RERANK_MODEL: str = "Xenova/ms-marco-MiniLM-L-6-v2"
 
     # --- Harness budget -------------------------------------------------------
+    # Per user per UTC day, counted in Redis by app/harness/budget.py.
     DAILY_TOKEN_BUDGET: int = 50_000
     # USD per 1M tokens (input, output). Approximate, as of 2026-12 — a
     # dashboard number, not an invoice.
@@ -165,9 +137,6 @@ class Settings(BaseSettings):
     LANGSMITH_PROJECT: str = "smartreco"
     LANGSMITH_ENDPOINT: str = "https://api.smith.langchain.com"
 
-    @property
-    def use_mesh(self) -> bool:  # DeepSeek 4.3: tests run without a key
-        return self.ENV != "test" and bool(self.MESH_API_KEY)
 
 
 

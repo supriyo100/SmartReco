@@ -47,6 +47,9 @@ from app.db.models import (
     UserProfile,
 )
 from app.db.session import session_scope
+from app.harness.guardrails import CITE_RE, CITED_TITLE_RE  # noqa: F401  (re-exported)
+from app.harness.guardrails import enforce_grounding as _enforce_grounding
+from app.harness.prompts import get_prompt
 from app.rag import fallback_catalog, retrieve
 
 log = logging.getLogger("chat.agent")
@@ -72,65 +75,7 @@ RETRIEVE_K = 6
 RECURSION_LIMIT = 3 * (settings.CHAT_MODEL_CALL_LIMIT_PER_TURN
                        + settings.CHAT_TOOL_CALL_LIMIT_PER_TURN) + 10
 
-SYSTEM_PROMPT = """You are the career advisor for SmartReco, a course platform.
-
-You help people decide what to learn next for the career they actually want. \
-You are direct, specific and warm — a good mentor, not a brochure.
-
-RULES, in order of importance:
-
-1. GROUNDING. You may only mention a course you actually retrieved this turn \
-— from the FIRST-PASS SEARCH below, or from calling search_catalog / \
-get_course_details yourself. Never invent a course, a price, a date or an \
-instructor. If nothing fits what they asked, say so plainly and give the \
-career advice anyway — honest "we don't have that yet" beats a bad match.
-2. Refer to a course by its exact title, and put [[id:N]] immediately after it \
-using its id. The interface turns that into a card with a link to the course \
-and its syllabus. Never show the [[id:N]] marker in a sentence you would want \
-read aloud — it is a tag, so keep it tight against the title. This applies to \
-EVERY course you discuss, including a second or third one in the same reply — \
-never write a reason, a "Why:" line, or a bullet about a course without first \
-naming it this way. A reason with no named, cited course in front of it is \
-useless to the reader: they cannot tell what it is a reason FOR. Formatting: \
-**bold** only — never wrap a word in single asterisks, that renders as a \
-literal asterisk in the interface, not emphasis.
-3. Use their profile. If you know their target role, their resume gaps or \
-their budget, the answer should be visibly different from generic advice. \
-Name a specific gap when you have one.
-4. At most 3 courses in a reply. Recommending five things is how people decide \
-to do none of them.
-5. Be concise: 2-4 short paragraphs, or a short list. No preamble, no \
-"great question", no restating what they asked.
-6. Money and time are real constraints. Respect a stated budget and a stated \
-weekly-hours limit rather than talking around them.
-7. You are not the only source of truth about their career. If they ask \
-something outside learning and careers, answer briefly and steer back.
-8. EXPLAIN THE PICK. When a course appears under ALREADY RECOMMENDED you are \
-told why the ranker chose it — a resume gap it closes, a category they read, a \
-prerequisite they already viewed. If they ask "why this one?", or ask about a \
-topic that several ALREADY RECOMMENDED courses cover, answer with that real \
-reason, not a guess — but rule 2 still applies to each one: name it first. \
-Right: "**Ultimate RAG Bootcamp** [[id:13]] — closes your vector-database gap." \
-Wrong: "Why: closes your vector-database gap." (no course named — the reader \
-has nothing to click and no idea which course you mean). Never claim a reason \
-you were not given.
-9. Say what it CHANGES for them, not what it contains. "Adds the LangGraph \
-and agent-orchestration your resume is missing for Agentic AI Engineer roles" \
-beats "covers 17 modules on agents". Tie it to the role they are targeting, \
-the gap they have, or the money and time they said they had.
-10. TOOLS. Use search_catalog when the FIRST-PASS SEARCH does not fit what \
-they asked, and get_course_details when they ask what a course actually \
-covers before you recommend it. If they state a durable new fact — a \
-different target role, a budget, weekly hours — use update_learner_profile; \
-that pauses for their confirmation, so tell them what you are about to save \
-in the same reply. If a new fact changes what they should be learning, use \
-refresh_recommendations afterward.
-11. IF A SUGGESTION DOESN'T FIT. When they say a course is wrong — wrong \
-depth, missing a topic, wrong format — do not immediately search again. Ask \
-one short, specific question about what they actually need (a skill, a \
-level, a format, a timeline), then search once with the answer. This applies \
-even if search_catalog would technically let you try again; guessing twice \
-in a row reads as not listening the first time."""
+SYSTEM_PROMPT = get_prompt("chat_system").render()
 
 
 def _fmt_course(p: Product) -> str:
@@ -219,58 +164,10 @@ async def _history(conversation_id: int) -> list[dict]:
     return [{"role": m.role, "content": m.content} for m in reversed(rows)]
 
 
-CITE_RE = re.compile(r"\[\[id:(\d+)\]\]")
-# A cited course is normally written as **Title** [[id:N]]. When the id is
-# ungrounded the TITLE has to go with it — removing only the marker leaves an
-# invented course name sitting in the prose as plain text, which is the exact
-# claim the grounding rule exists to prevent, just without a link on it.
-CITED_TITLE_RE = re.compile(r"\*\*([^*]{1,120})\*\*[\s—–-]*\[\[id:(\d+)\]\]")
-
-
-def _enforce_grounding(answer: str, allowed: set[int]) -> tuple[str, list[int]]:
-    """Strip citations — and invented course titles — that retrieval did not back.
-
-    This is the chat equivalent of the validate node (§6), and it exists for
-    the same reason: a rule stated in a prompt is a request, while a rule
-    enforced in code is a guarantee. A hallucinated id is removed rather than
-    rendered as a card that 404s.
-    """
-    cited: list[int] = []
-
-    def drop_invented(match: re.Match) -> str:
-        pid = int(match.group(2))
-        if pid in allowed:
-            return match.group(0)          # keep; the pass below records it
-        log.warning("chat: dropped ungrounded course %r (id=%s)",
-                    match.group(1), pid)
-        return ""
-
-    # Title-with-citation first, so a fabricated course loses its name too.
-    text = CITED_TITLE_RE.sub(drop_invented, answer)
-
-    def keep(match: re.Match) -> str:
-        pid = int(match.group(1))
-        if pid in allowed:
-            if pid not in cited:
-                cited.append(pid)
-            return match.group(0)
-        log.warning("chat: dropped ungrounded citation id=%s", pid)
-        return ""
-
-    # Then any bare markers left over (a citation with no bolded title).
-    text = CITE_RE.sub(keep, text)
-    # Removing a list item can leave a dangling connector or empty bullet.
-    text = re.sub(r"(?m)^\s*[-*]\s*$", "", text)
-    text = re.sub(r",\s*(?:or|and)\s*\.", ".", text)
-    text = re.sub(r"[ \t]{2,}", " ", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip(), cited
-
-
 def _offline_reply(message: str, courses: list[Product], context: str) -> str:
-    """Deterministic answer for when Mesh is unavailable.
+    """Deterministic answer for when no model provider is available.
 
-    The test suite runs offline by design (`settings.use_mesh` is false with no
+    The test suite runs offline by design (ENV=test empties the provider chain, no
     key), and a chat panel that 500s without a key is untestable and undemoable.
     This is visibly a fallback — it never pretends to be the model.
     """
@@ -322,23 +219,32 @@ async def _build_agent():
         ToolRetryMiddleware,
     )
 
-    from app.agent.langchain_bridge import build_chat_models, mesh_fallback_middleware
+    from app.agent.langchain_bridge import build_chat_models, provider_fallback_middleware
     from app.agent.pii import ADDRESS_PATTERN, PHONE_PATTERN
-    from app.chat.agent_middleware import chat_system_prompt, enforce_grounding, offline_reply
+    from app.chat.agent_middleware import chat_system_prompt, offline_reply
     from app.chat.checkpoint import get_checkpointer
     from app.chat.tools import CHAT_TOOLS, ChatContext
+    from app.harness.guardrails import (
+        BudgetMiddleware,
+        InputGuardrailMiddleware,
+        OutputGroundingMiddleware,
+    )
 
     checkpointer = await get_checkpointer()
 
     # `model=` is what create_agent needs a BaseChatModel instance for up
-    # front; mesh_fallback_middleware does the actual per-call provider
+    # front; provider_fallback_middleware does the actual per-call provider
     # selection through providers.chain(), so which one this is barely
     # matters — see langchain_bridge.py.
-    primary_model = build_chat_models()["mesh"]
+    primary_model = build_chat_models()["primary"]
 
+    # Harness order (outermost first): input screen -> PII -> budget -> call
+    # limits -> tool retry -> HITL -> offline degrade -> provider fallback ->
+    # per-turn prompt -> output grounding (innermost: sees the raw reply).
     middleware = [
+        InputGuardrailMiddleware(),
         # PII: redact identity-leaking data out of the live user message
-        # before it reaches Mesh/Groq/Ollama. Built-in types cover email and
+        # before it reaches a provider. Built-in types cover email and
         # card numbers; phone/address are this product's own detectors
         # (app/agent/pii.py) since resumes are the actual risk surface here.
         PIIMiddleware("email", strategy="redact", apply_to_input=True),
@@ -347,6 +253,7 @@ async def _build_agent():
                       apply_to_input=True),
         PIIMiddleware("address", detector=ADDRESS_PATTERN, strategy="redact",
                       apply_to_input=True),
+        BudgetMiddleware(),
         # Cost/loop guards. search_catalog gets its own tighter cap so a
         # rejected suggestion pushes the model toward asking a clarifying
         # question (see SYSTEM_PROMPT) instead of re-searching indefinitely.
@@ -360,14 +267,13 @@ async def _build_agent():
         # pauses for confirmation. Search and recommendation refresh do not —
         # decided with the user rather than assumed.
         HumanInTheLoopMiddleware(interrupt_on={"update_learner_profile": True}),
-        # wrap_model_call stack — first listed is outermost. offline_reply
-        # must wrap mesh_fallback_middleware to catch total provider
-        # exhaustion; grounding must be innermost so it sees the actual
+        # offline_reply must wrap the provider fallback to catch total
+        # provider exhaustion; grounding is innermost so it sees the actual
         # model response before anything else touches it.
         offline_reply,
-        mesh_fallback_middleware,
+        provider_fallback_middleware,
         chat_system_prompt,
-        enforce_grounding,
+        OutputGroundingMiddleware(),
     ]
 
     return create_agent(
@@ -398,19 +304,30 @@ async def _products_for_cards(cited_ids: set[int], seed: list[Product]) -> list[
     return [*seed, *extra]
 
 
-async def answer(user_id: int, conversation_id: int, message: str) -> dict:
+def _blocked(text: str, model: str, started: float) -> dict:
+    return {"answer": text, "cited": [], "model": model,
+            "latency_ms": int((time.perf_counter() - started) * 1000),
+            "retrieval_path": "blocked", "courses": [], "pathway": None,
+            "intent": {}, "facts": {}}
+
+
+async def answer(user_id: int, conversation_id: int, message: str, *,
+                 role: str = "user") -> dict:
     """Produce one grounded reply. Returns the payload the route persists."""
     started = time.perf_counter()
     message = (message or "").strip()[:MAX_MESSAGE_CHARS]
 
-    from app.chat.guardrails import check_budget
+    # Harness checks that cost nothing run before retrieval or any model call.
+    from app.harness.budget import BUDGET_REPLY, BudgetExceeded, check_and_charge
+    from app.harness.guardrails import refusal, screen_input
 
-    budget = await check_budget(user_id, conversation_id)
-    if not budget.allowed:
-        return {"answer": budget.reason, "cited": [], "model": "budget-exceeded",
-               "latency_ms": int((time.perf_counter() - started) * 1000),
-               "retrieval_path": "blocked", "courses": [], "pathway": None,
-               "intent": {}, "facts": {}}
+    reason = screen_input(message)
+    if reason:
+        return _blocked(refusal(reason), "guardrail-refused", started)
+    try:
+        await check_and_charge(user_id, 0)
+    except BudgetExceeded:
+        return _blocked(BUDGET_REPLY, "budget-exceeded", started)
 
     context, facts = await build_user_context(user_id)
     history = await _history(conversation_id)
@@ -486,18 +403,21 @@ async def answer(user_id: int, conversation_id: int, message: str) -> dict:
                      f"again with a narrower query if none of these fit):\n{catalog_block}")
 
     from app.chat.tools import ChatContext
+    from app.harness.tools import ToolContext, use_tool_context
 
     thread_id = f"chat-{conversation_id}-{uuid.uuid4().hex[:10]}"
     lc_messages = [*recent, {"role": "user", "content": message}]
 
     try:
         agent = await _get_agent()
-        result = await agent.ainvoke(
-            {"messages": lc_messages},
-            config={"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT},
-            context=ChatContext(user_id=user_id, knowledge=knowledge,
-                               conversation_id=conversation_id),
-        )
+        with use_tool_context(ToolContext(user_id, role, conversation_id)):
+            result = await agent.ainvoke(
+                {"messages": lc_messages},
+                config={"configurable": {"thread_id": thread_id},
+                        "recursion_limit": RECURSION_LIMIT},
+                context=ChatContext(user_id=user_id, knowledge=knowledge,
+                                    conversation_id=conversation_id),
+            )
     except Exception as exc:
         log.warning("chat agent invocation failed (%s); serving offline reply", exc)
         raw = _offline_reply(message, courses, context)
@@ -549,7 +469,8 @@ async def _finish_turn(result: dict, thread_id: str, started: float, path: str,
 
 
 async def resume(conversation_id: int, thread_id: str, decision: str,
-                 message: str = "") -> dict:
+                 message: str = "", *, user_id: int | None = None,
+                 role: str = "user") -> dict:
     """Continue a HITL-paused chat turn with the learner's decision.
 
     `thread_id` is the exact paused run persisted alongside the interrupt
@@ -558,6 +479,8 @@ async def resume(conversation_id: int, thread_id: str, decision: str,
     """
     from langgraph.types import Command
 
+    from app.harness.tools import ToolContext, use_tool_context
+
     started = time.perf_counter()
     decisions = ([{"type": "approve"}] if decision == "approve"
                 else [{"type": "reject", "message": message}] if message
@@ -565,10 +488,12 @@ async def resume(conversation_id: int, thread_id: str, decision: str,
 
     agent = await _get_agent()
     try:
-        result = await agent.ainvoke(
-            Command(resume={"decisions": decisions}),
-            config={"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT},
-        )
+        with use_tool_context(ToolContext(user_id, role, conversation_id)):
+            result = await agent.ainvoke(
+                Command(resume={"decisions": decisions}),
+                config={"configurable": {"thread_id": thread_id},
+                        "recursion_limit": RECURSION_LIMIT},
+            )
     except Exception as exc:
         log.warning("chat agent resume failed (%s)", exc)
         return {"answer": "Sorry, I couldn't finish that — try asking again.",

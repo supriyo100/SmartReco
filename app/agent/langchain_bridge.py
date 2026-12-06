@@ -1,23 +1,13 @@
-"""Bridge between the existing OpenAI-SDK provider chain (app/agent/providers.py)
-and the chat agent's LangChain middleware stack (app/chat/agent.py).
+"""Bridge between the provider chain (app/agent/providers.py) and the chat
+agent's LangChain middleware stack (app/chat/agent.py).
 
-`app/agent/providers.py` already distinguishes provider-level failures
-(401/402/403/404 + connection errors → switch provider, 5-minute cooldown)
-from prompt-level ones (429/5xx → retry the same provider with backoff) — a
-real design investment (see that file's docstring) worth keeping rather than
-replacing with LangChain's generic `ModelFallbackMiddleware`, which knows
-nothing about that distinction or about the circuit breaker.
-
-`MeshFallbackMiddleware` below reuses `providers.chain()` for provider
-*selection* and circuit-breaker state, but delegates the actual model call to
-`handler(request.override(model=...))` rather than calling the raw
-`AsyncOpenAI` clients directly — `ChatOpenAI.ainvoke()` already does the
-correct message/tool-call translation for LangChain's agent loop, and
-duplicating that by hand would be the exact kind of redundant plumbing this
-project's `writer_call`/`structured_call` split was designed to avoid.
-`ChatOpenAI` is a thin wrapper over the `openai` SDK, so the exceptions it
-raises carry the same `.status_code` that `providers.is_provider_down()`
-already knows how to read — no new classification logic needed.
+`provider_fallback_middleware` reuses `providers.chain()` for provider
+selection and the circuit breaker, and delegates the model call itself to
+`handler(request.override(model=...))`: `ChatOpenAI` already does the
+message/tool-call translation the agent loop needs, and it raises the openai
+SDK's exceptions, whose `.status_code` `providers.is_provider_down()` reads.
+Same retry/breaker/telemetry policy as the non-agentic path in
+app/harness/llm.py.
 """
 from __future__ import annotations
 
@@ -36,32 +26,21 @@ log = logging.getLogger("agent.langchain_bridge")
 
 
 def build_chat_models() -> dict[str, ChatOpenAI]:
-    """One `ChatOpenAI` per provider tier, keyed the same as `providers.chain()`.
+    """One `ChatOpenAI` per provider tier, keyed like `providers.chain()`.
 
-    These never reach the network under a stale or missing key on their own —
-    `MeshFallbackMiddleware` is what actually invokes one of them, chosen the
-    same way `chain()` already chooses for the non-agentic call sites
-    (`mesh.py:_chat()`). `max_tokens` is set higher for Groq/Ollama: both
-    currently serve reasoning models (gpt-oss, Qwen3) that spend completion
-    tokens on hidden chain-of-thought before any visible content — the same
-    `REASONING_MIN_TOKENS` floor `providers.py` already derived for the
-    OpenAI-SDK path applies here for the identical reason.
+    Reasoning models (gpt-oss, Qwen3) spend completion tokens on hidden
+    reasoning before visible content, hence the REASONING_MIN_TOKENS floor.
     """
     from app.agent.providers import REASONING_MIN_TOKENS
 
     return {
-        "mesh": ChatOpenAI(base_url=settings.MESH_BASE_URL,
-                           api_key=settings.MESH_API_KEY or "none",
-                           model=settings.MODEL_WRITER,
-                           temperature=0.6, max_tokens=900),
-        "groq": ChatOpenAI(base_url=settings.GROQ_BASE_URL,
-                           api_key=settings.GROQ_API_KEY or "none",
-                           model=settings.GROQ_MODEL_WRITER,
-                           temperature=0.6, max_tokens=REASONING_MIN_TOKENS),
-        "ollama": ChatOpenAI(base_url=settings.OLLAMA_BASE_URL,
-                             api_key="ollama",
-                             model=settings.OLLAMA_MODEL_WRITER,
-                             temperature=0.6, max_tokens=REASONING_MIN_TOKENS),
+        "primary": ChatOpenAI(base_url=settings.PRIMARY_BASE_URL,
+                              api_key=settings.PRIMARY_API_KEY or "none",
+                              model=settings.MODEL_WRITER,
+                              temperature=0.6, max_tokens=REASONING_MIN_TOKENS),
+        "local": ChatOpenAI(base_url=settings.OLLAMA_BASE_URL, api_key="ollama",
+                            model=settings.OLLAMA_MODEL_WRITER,
+                            temperature=0.6, max_tokens=REASONING_MIN_TOKENS),
     }
 
 
@@ -88,11 +67,11 @@ def _strip_think(response: ModelResponse) -> ModelResponse:
 
 
 @wrap_model_call
-async def mesh_fallback_middleware(request: ModelRequest, handler):
-    """Provider fallback + retry, ported from `mesh.py:_chat()`.
+async def provider_fallback_middleware(request: ModelRequest, handler):
+    """Provider fallback + retry for the agent's model calls.
 
-    Tries each provider `providers.chain()` returns, in order (Mesh, Groq,
-    Ollama — the last opt-in). Within a provider: up to 3 attempts with
+    Tries each provider `providers.chain()` returns, in order (primary, then
+    local Ollama when enabled). Within a provider: up to 3 attempts with
     exponential backoff on a transient status (429/5xx). Across providers: a
     provider-level failure (401/402/403/404, or a connection/timeout error)
     trips the circuit breaker and moves on immediately, no retry.
@@ -122,12 +101,9 @@ async def mesh_fallback_middleware(request: ModelRequest, handler):
         delay = 1.0
         for attempt in range(MAX_ATTEMPTS):
             t0 = time.perf_counter()
-            print(f"[chat] -> {name} ({model_name}) attempt {attempt + 1}/{MAX_ATTEMPTS} ...",
-                  flush=True)
             try:
                 response = await handler(request.override(model=chat_model))
                 elapsed_ms = int((time.perf_counter() - t0) * 1000)
-                print(f"[chat] <- {name} responded in {elapsed_ms / 1000:.1f}s", flush=True)
                 mark_up(name)
                 response = _strip_think(response)
                 usage = _usage_from_result(response.result)
@@ -140,8 +116,6 @@ async def mesh_fallback_middleware(request: ModelRequest, handler):
                 return response
             except Exception as e:
                 elapsed_ms = int((time.perf_counter() - t0) * 1000)
-                print(f"[chat] x  {name} failed after {elapsed_ms / 1000:.1f}s: "
-                      f"{type(e).__name__}: {str(e)[:120]}", flush=True)
                 last_error = e
                 await record_llm_call(
                     kind="chat", provider=name, model=model_name, user_id=user_id,

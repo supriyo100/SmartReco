@@ -7,7 +7,6 @@ from fastapi.staticfiles import StaticFiles
 from redis.exceptions import RedisError
 
 from app.admin.routes import router as admin_router
-from app.agent.mesh import check_models_at_startup
 from app.auth.deps import identity_middleware, verify_csrf
 from app.auth.routes import api_router as auth_api_router
 from app.auth.routes import router as auth_router
@@ -41,7 +40,8 @@ async def lifespan(app: FastAPI):
         from app.scheduler.jobs import build_scheduler  # noqa: WPS433
         scheduler = build_scheduler()
         scheduler.start()
-    if settings.MESH_API_KEY or settings.GROQ_API_KEY:
+    if settings.PRIMARY_API_KEY:
+        from app.harness.llm import check_models_at_startup
         asyncio.create_task(check_models_at_startup())
     yield
     if scheduler:

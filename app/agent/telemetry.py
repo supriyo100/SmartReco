@@ -1,8 +1,8 @@
 """Per-call LLM telemetry: one row in `llm_call_log` per provider attempt.
 
 Written from both call paths that actually reach a model — the OpenAI-SDK
-one (`app/agent/mesh.py:_chat`, used by the recommendation pipeline) and the
-LangChain one (`app/agent/langchain_bridge.py:mesh_fallback_middleware`,
+one (`app/harness/llm.py:complete`, used by the recommendation pipeline) and the
+LangChain one (`app/agent/langchain_bridge.py:provider_fallback_middleware`,
 used by the chat agent) — so a token/latency dashboard sees every call
 regardless of which stack made it.
 

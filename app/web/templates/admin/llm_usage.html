@@ -49,11 +49,9 @@
 
 <h2>Usage guardrails</h2>
 <p class="muted">
-  Enforced in <code>app/chat/guardrails.py</code> before a turn touches
-  retrieval or the model — a blocked turn costs nothing.
-  Session cap <b>{{ '{:,}'.format(session_limit) }}</b> tokens &middot;
-  per-user daily cap <b>{{ '{:,}'.format(user_daily_limit) }}</b> tokens &middot;
-  platform daily cap <b>{{ '{:,}'.format(global_daily_limit) }}</b> tokens.
+  Enforced by the harness (<code>app/harness/budget.py</code>, counted in Redis)
+  before a turn touches retrieval or the model — a blocked turn costs nothing.
+  Per-user daily cap <b>{{ '{:,}'.format(user_daily_limit) }}</b> tokens.
 </p>
 
 <h2 class="section-gap">Recent calls</h2>

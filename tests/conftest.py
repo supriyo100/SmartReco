@@ -100,3 +100,21 @@ def redis(monkeypatch):
         return
     monkeypatch.setattr(cache, "_client", fake, raising=False)
     yield fake
+
+
+@pytest.fixture
+def broken_redis(monkeypatch):
+    """Call it to make every Redis call fail the way a dead server does."""
+    import redis.exceptions
+
+    import app.cache as cache
+
+    class _Down:
+        def __getattr__(self, name):
+            def _fail(*_a, **_k):
+                raise redis.exceptions.ConnectionError("redis is down")
+            return _fail
+
+    def _break():
+        monkeypatch.setattr(cache, "_client", _Down())
+    return _break

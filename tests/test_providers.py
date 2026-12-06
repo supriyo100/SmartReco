@@ -1,4 +1,4 @@
-"""Provider failover: Mesh first, Groq when Mesh cannot serve, local embeddings.
+"""Provider failover: primary first, local (Ollama) when the primary cannot serve.
 
 The property that matters is the distinction between a PROVIDER failure and a
 PROMPT failure. Failing over on the first is correct; failing over on the
@@ -56,41 +56,41 @@ def test_connection_failures_are_provider_level():
 # --- circuit breaker --------------------------------------------------------
 
 def test_a_down_provider_is_skipped_then_recovers():
-    assert providers.available("mesh") is True
-    mark_down("mesh", _Err(402))
-    assert providers.available("mesh") is False
+    assert providers.available("primary") is True
+    mark_down("primary", _Err(402))
+    assert providers.available("primary") is False
     # A later success clears it, so topping up an account does not require a
     # restart or a wait for the full cooldown.
-    mark_up("mesh")
-    assert providers.available("mesh") is True
+    mark_up("primary")
+    assert providers.available("primary") is True
 
 
 def test_chain_drops_providers_in_cooldown(monkeypatch):
     monkeypatch.setattr(providers.settings, "ENV", "development")
-    monkeypatch.setattr(providers.settings, "MESH_API_KEY", "m")
-    monkeypatch.setattr(providers.settings, "GROQ_API_KEY", "g")
+    monkeypatch.setattr(providers.settings, "PRIMARY_API_KEY", "k")
+    monkeypatch.setattr(providers.settings, "OLLAMA_ENABLED", True)
 
-    assert [name for name, _, _ in providers.chain("fast")] == ["mesh", "groq"]
-    mark_down("mesh", _Err(402))
-    assert [name for name, _, _ in providers.chain("fast")] == ["groq"]
+    assert [name for name, _, _ in providers.chain("fast")] == ["primary", "local"]
+    mark_down("primary", _Err(402))
+    assert [name for name, _, _ in providers.chain("fast")] == ["local"]
 
 
-def test_chain_uses_each_providers_own_model_names(monkeypatch):
-    """Mesh and Groq name the same role differently; one hardcoded model
-    string cannot work on both."""
+def test_chain_uses_each_tiers_model_names(monkeypatch):
     monkeypatch.setattr(providers.settings, "ENV", "development")
-    monkeypatch.setattr(providers.settings, "MESH_API_KEY", "m")
-    monkeypatch.setattr(providers.settings, "GROQ_API_KEY", "g")
+    monkeypatch.setattr(providers.settings, "PRIMARY_API_KEY", "k")
+    monkeypatch.setattr(providers.settings, "OLLAMA_ENABLED", True)
 
-    models = {name: model for name, _, model in providers.chain("writer")}
-    assert models["mesh"] == providers.settings.MODEL_WRITER
-    assert models["groq"] == providers.settings.GROQ_MODEL_WRITER
+    writer = {name: model for name, _, model in providers.chain("writer")}
+    assert writer == {"primary": providers.settings.MODEL_WRITER,
+                      "local": providers.settings.OLLAMA_MODEL_WRITER}
+    fast = {name: model for name, _, model in providers.chain("fast")}
+    assert fast["primary"] == providers.settings.MODEL_FAST
 
 
 def test_no_keys_means_no_providers(monkeypatch):
     monkeypatch.setattr(providers.settings, "ENV", "development")
-    monkeypatch.setattr(providers.settings, "MESH_API_KEY", "")
-    monkeypatch.setattr(providers.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(providers.settings, "PRIMARY_API_KEY", "")
+    monkeypatch.setattr(providers.settings, "OLLAMA_ENABLED", False)
     assert providers.chain("fast") == []
     assert providers.any_chat_provider() is False
 

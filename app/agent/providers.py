@@ -1,33 +1,20 @@
 """Which provider serves a call, and what happens when one stops working.
 
-The architecture says all LLM traffic goes through Mesh (§7). That stays the
-intent — Mesh is tried first for every call — but "mandatory" cannot mean "the
-product stops when the account runs out of balance", which is exactly what
-happened here: `402 spend_limit_exceeded`, then `403 API key is suspended`, and
-every recommendation, chat turn and ingest stopped.
+Two tiers, one rule: **primary first, local on a provider-level failure, and
+never on a prompt-level one.**
 
-So there are two providers and one rule: **Mesh first, Groq on a provider-level
-failure, and never on a prompt-level one.**
+    primary   any OpenAI-compatible endpoint (PRIMARY_BASE_URL + PRIMARY_API_KEY)
+    local     an Ollama daemon (OLLAMA_ENABLED), no key, no per-call cost
 
-That distinction is the whole design. A 402/401/403 means *this provider cannot
-serve any request right now* — retrying it is pointless and switching is
-correct. A malformed-JSON response or a schema violation is about the prompt,
-and re-sending it to a different model just spends money to fail twice. The
-same reasoning the outbox drainer already uses to tell fatal from transient
-errors (§3.4), applied to model calls.
-
-Groq is OpenAI-wire-compatible, so "switching" is a different client object and
-a different model name — not a second code path to keep in sync.
-
-Embeddings are separate, and deliberately so: Groq serves no embedding models
-at all. The embedding fallback is local (nomic-embed-text-v1 on CPU), which is
-also the only fallback that cannot itself run out of balance. See
-`app/agent/embeddings.py`.
+That distinction is the whole design. A 401/402/403/404 or a refused
+connection means *this provider cannot serve any request right now* — retrying
+it is pointless and switching is correct. A malformed-JSON response or a schema
+violation is about the prompt; re-sending it to a different model spends money
+to fail twice (app/harness/llm.py repairs those in place instead).
 
 A circuit breaker keeps a dead provider from being retried on every call: once
-Mesh returns a provider-level error, it is skipped for OUTAGE_COOLDOWN_S before
-being tried again. Without it, every chat turn pays a full network round trip
-to rediscover the same 402.
+a provider returns a provider-level error it is skipped for OUTAGE_COOLDOWN_S,
+and the first success after that clears it.
 """
 from __future__ import annotations
 
@@ -42,59 +29,38 @@ from app.config import settings
 log = logging.getLogger("providers")
 
 # Status codes that mean "this provider is unusable", not "this request was
-# bad". 429 is deliberately NOT here — it is transient and _chat already backs
+# bad". 429 is deliberately NOT here — it is transient and the caller backs
 # off and retries, which is the right response to rate limiting.
 PROVIDER_DOWN_STATUS = {401, 402, 403, 404}
 
-# How long to stop trying a provider after it reports one of the above. Long
-# enough that a dead key does not cost a round trip per call; short enough that
-# topping up an account takes effect without a restart.
+# Long enough that a dead key does not cost a round trip per call; short enough
+# that topping up an account takes effect without a restart.
 OUTAGE_COOLDOWN_S = 300
 
-_mesh_client: AsyncOpenAI | None = None
-_groq_client: AsyncOpenAI | None = None
-_ollama_client: AsyncOpenAI | None = None
-# provider name → unix time when it may be tried again
+_clients: dict[str, AsyncOpenAI] = {}
+# provider name -> unix time when it may be tried again
 _down_until: dict[str, float] = {}
 
 
-def mesh_client() -> AsyncOpenAI:
-    global _mesh_client
-    if _mesh_client is None:
-        _mesh_client = AsyncOpenAI(base_url=settings.MESH_BASE_URL,
-                                   api_key=settings.MESH_API_KEY or "none")
-    return _mesh_client
+def primary_client() -> AsyncOpenAI:
+    if "primary" not in _clients:
+        _clients["primary"] = AsyncOpenAI(base_url=settings.PRIMARY_BASE_URL,
+                                          api_key=settings.PRIMARY_API_KEY or "none")
+    return _clients["primary"]
 
 
-def reset_mesh_client() -> None:
-    """Drop the cached Mesh client and any active cooldown.
-
-    Called after the admin saves a new Mesh key (app/admin/secrets_store.py):
-    without this, `chain()` keeps handing out the client built from the OLD
-    key until the process restarts, and a key that was down before the swap
-    would stay marked down for the rest of OUTAGE_COOLDOWN_S even though the
-    reason for the cooldown no longer applies.
-    """
-    global _mesh_client
-    _mesh_client = None
-    _down_until.pop("mesh", None)
+def local_client() -> AsyncOpenAI:
+    """Ollama, OpenAI-wire-compatible. No key — Ollama does not ask for one."""
+    if "local" not in _clients:
+        _clients["local"] = AsyncOpenAI(base_url=settings.OLLAMA_BASE_URL, api_key="ollama")
+    return _clients["local"]
 
 
-def groq_client() -> AsyncOpenAI:
-    global _groq_client
-    if _groq_client is None:
-        _groq_client = AsyncOpenAI(base_url=settings.GROQ_BASE_URL,
-                                   api_key=settings.GROQ_API_KEY or "none")
-    return _groq_client
-
-
-def ollama_client() -> AsyncOpenAI:
-    """Local daemon, OpenAI-wire-compatible. No key — Ollama does not ask for one."""
-    global _ollama_client
-    if _ollama_client is None:
-        _ollama_client = AsyncOpenAI(base_url=settings.OLLAMA_BASE_URL,
-                                     api_key="ollama")
-    return _ollama_client
+def reset_clients() -> None:
+    """Drop cached clients and cooldowns — after the admin saves a new key, so
+    the next call uses it instead of the client built from the old one."""
+    _clients.clear()
+    _down_until.clear()
 
 
 def is_provider_down(error: Exception) -> bool:
@@ -102,24 +68,19 @@ def is_provider_down(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     if status in PROVIDER_DOWN_STATUS:
         return True
-    # Some SDK/transport errors carry no status. Connection-level failures are
-    # provider-level by definition: nothing about a different prompt would fix
-    # a refused connection.
-    name = type(error).__name__
-    return name in ("APIConnectionError", "APITimeoutError",
-                    "InternalServerError")
+    # Connection-level failures are provider-level by definition: nothing
+    # about a different prompt would fix a refused connection.
+    return type(error).__name__ in ("APIConnectionError", "APITimeoutError",
+                                    "InternalServerError")
 
 
 def mark_down(provider: str, error: Exception | None = None) -> None:
     _down_until[provider] = time.time() + OUTAGE_COOLDOWN_S
-    log.warning("provider %s marked down for %ds (%s)", provider,
-                OUTAGE_COOLDOWN_S,
+    log.warning("provider %s marked down for %ds (%s)", provider, OUTAGE_COOLDOWN_S,
                 f"{type(error).__name__}: {str(error)[:120]}" if error else "")
 
 
 def mark_up(provider: str) -> None:
-    """Clear a cooldown after a call succeeds — a topped-up account recovers
-    on its next success rather than waiting out the full window."""
     if _down_until.pop(provider, None) is not None:
         log.info("provider %s recovered", provider)
 
@@ -133,35 +94,23 @@ def reset_breakers() -> None:
     _down_until.clear()
 
 
-def chain(kind: str) -> list[tuple[str, AsyncOpenAI, str]]:
-    """(provider, client, model) to try in order, for one kind of call.
+def chain(tier: str) -> list[tuple[str, AsyncOpenAI, str]]:
+    """(provider, client, model) to try in order for a "fast" or "writer" call.
 
-    `kind` is "fast" | "fast_fallback" | "writer". Providers whose key is
-    missing, or which are inside a cooldown, are left out entirely — so an
+    Providers without a key, disabled, or inside a cooldown are left out, so an
     empty list means there is nothing to try and the caller must degrade.
-
-    Ollama is the third tier, after Mesh and Groq: opt-in via
-    `OLLAMA_ENABLED` (no key needed — a local daemon either answers or it
-    doesn't), so it costs nothing to leave configured but disabled.
+    ENV=test always returns [] — the suite never reaches a real model.
     """
-    models = {
-        "fast": (settings.MODEL_FAST, settings.GROQ_MODEL_FAST,
-                 settings.OLLAMA_MODEL_FAST),
-        "fast_fallback": (settings.MODEL_FAST_FALLBACK,
-                          settings.GROQ_MODEL_FAST_FALLBACK,
-                          settings.OLLAMA_MODEL_FAST_FALLBACK),
-        "writer": (settings.MODEL_WRITER, settings.GROQ_MODEL_WRITER,
-                  settings.OLLAMA_MODEL_WRITER),
-    }
-    mesh_model, groq_model, ollama_model = models.get(kind, models["fast"])
-
+    writer = tier == "writer"
     out: list[tuple[str, AsyncOpenAI, str]] = []
-    if settings.MESH_API_KEY and settings.ENV != "test" and available("mesh"):
-        out.append(("mesh", mesh_client(), mesh_model))
-    if settings.GROQ_API_KEY and settings.ENV != "test" and available("groq"):
-        out.append(("groq", groq_client(), groq_model))
-    if settings.OLLAMA_ENABLED and settings.ENV != "test" and available("ollama"):
-        out.append(("ollama", ollama_client(), ollama_model))
+    if settings.ENV == "test":
+        return out
+    if settings.PRIMARY_API_KEY and available("primary"):
+        out.append(("primary", primary_client(),
+                    settings.MODEL_WRITER if writer else settings.MODEL_FAST))
+    if settings.OLLAMA_ENABLED and available("local"):
+        out.append(("local", local_client(),
+                    settings.OLLAMA_MODEL_WRITER if writer else settings.OLLAMA_MODEL_FAST))
     return out
 
 
@@ -211,9 +160,8 @@ def strip_think_text(content: str, *, model: str = "?") -> str:
 def strip_reasoning(response) -> None:
     """Remove <think> blocks from a chat completion, in place.
 
-    Done here rather than at each call site because every consumer — chat,
-    structured_call, writer_call, the reranker — has the same requirement, and
-    one that forgets ships raw chain-of-thought to a user.
+    Done here rather than at each call site because every consumer has the
+    same requirement, and one that forgets ships raw chain-of-thought to a user.
     """
     for choice in getattr(response, "choices", []) or []:
         message = getattr(choice, "message", None)
@@ -226,7 +174,7 @@ def strip_reasoning(response) -> None:
 def any_chat_provider() -> bool:
     """Whether a chat call could be served at all.
 
-    Replaces `settings.use_mesh` at call sites that were really asking "can we
-    talk to a model?" — a question that now has two possible yeses.
+    Call sites that have a deterministic fallback ask this first, so a keyless
+    deployment never pays for a failed request.
     """
     return bool(chain("fast"))

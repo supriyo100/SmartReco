@@ -1,5 +1,5 @@
 """Smoke tests — /healthz and non-blocking event ingest. Run: make test.
-ENV=test in conftest keeps Mesh out of the loop (settings.use_mesh False)."""
+ENV=test in conftest empties the provider chain, so no test reaches a model."""
 import uuid
 
 import pytest

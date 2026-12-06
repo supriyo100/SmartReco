@@ -1,5 +1,5 @@
-"""Shared retry/backoff policy for provider calls — mesh.py's `_chat()` and
-langchain_bridge.py's `mesh_fallback_middleware` each ran their own copy of
+"""Shared retry/backoff policy for provider calls — app/harness/llm.py's `_call()` and
+langchain_bridge.py's `provider_fallback_middleware` each ran their own copy of
 this loop (fixed 1s/2s exponential, no jitter, no Retry-After) before this
 module existed. Duplication is exactly how the old fixed-25 recursion_limit
 bug and the three-different-truncation-lengths bug (docs/history/plan.md §6) both

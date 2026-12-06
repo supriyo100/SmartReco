@@ -4,7 +4,7 @@ writer prompt (app/agent/nodes/generate.py).
 
 Scope, as decided for this product: strip identity-leaking data — email,
 phone, physical address, card/account numbers — before it reaches a model
-provider (Mesh/Groq/Ollama) or a log line. Target role, skills, goals and
+provider (primary or local) or a log line. Target role, skills, goals and
 budget text stay intact deliberately: that is the personalization signal the
 chat advisor and the recommendation writer exist to use, not PII to hide from
 them. Nothing here touches what gets persisted to `ChatMessage` rows — a
