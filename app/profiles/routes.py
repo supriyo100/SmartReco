@@ -260,7 +260,7 @@ async def save_profile(
 
         # Re-render the chat prompt brief now, at write-time, so the next
         # chat turn reads a stored block instead of falling back to a live
-        # render — see app/chat/brief.py / plan.md §1-5.
+        # render — see app/chat/brief.py / docs/history/plan.md §1-5.
         await refresh_background_brief(s, user.id)
 
         await s.commit()

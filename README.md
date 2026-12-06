@@ -18,8 +18,8 @@ has established that behavior materially changed.**
 > marked _pending_ below will carry measured numbers once those land. No number in this README is
 > estimated — anything not yet measured says so.
 
-- **Design of the foundation:** [`documentation/design.md`](documentation/design.md)
-- **Full system architecture:** [`SmartReco_Architecture_v2_FINAL.md`](SmartReco_Architecture_v2_FINAL.md)
+- **Design of the foundation:** [`docs/history/design-foundation.md`](docs/history/design-foundation.md)
+- **Full system architecture:** [`SmartReco_Architecture_v2_FINAL.md`](docs/history/SmartReco_Architecture_v2_FINAL.md)
 
 ---
 
@@ -57,11 +57,11 @@ _Demo GIF: pending._
 LangSmith (optional).
 
 Server-rendered, no SPA, no Node build step — a deliberate choice, reasoned through in
-[design.md §2](documentation/design.md).
+[design.md §2](docs/history/design-foundation.md).
 
 ### System overview
 
-![System overview — browser, FastAPI routes, SQLite, Chroma, the admin-config layer, the deterministic planner + LLM, the scheduler, and email, with data flow between them](documentation/assets/system-overview.svg)
+![System overview — browser, FastAPI routes, SQLite, Chroma, the admin-config layer, the deterministic planner + LLM, the scheduler, and email, with data flow between them](docs/history/assets/system-overview.svg)
 
 Solid arrows are data/control flow, dashed are async or fire-and-forget, and the magenta path is the
 admin-settings feature from §9: an admin sets the Mesh key or picks a model at `/admin/settings`,
@@ -158,7 +158,7 @@ flowchart TB
 The same system, broken into the six subsystems this README documents section by section, each
 abeled with the functions that actually do the work — for when "what calls what" is the question.
 
-![Component and function map — one column per subsystem (catalog ingestion, event tracking, recommendation agent, chat advisor, scheduler, email, admin & config), top to bottom is call order, dashed arrows cross subsystems](documentation/assets/component-function-map.svg)
+![Component and function map — one column per subsystem (catalog ingestion, event tracking, recommendation agent, chat advisor, scheduler, email, admin & config), top to bottom is call order, dashed arrows cross subsystems](docs/history/assets/component-function-map.svg)
 
 <details>
 <summary>Mermaid source (for editing — the rendered diagram above is the maintained version)</summary>
@@ -269,7 +269,7 @@ debounce window has passed.
 
 > A system that puts an LLM in the planning seat spends tokens deciding whether to spend tokens.
 
-Full policy in [arch §5.1](SmartReco_Architecture_v2_FINAL.md).
+Full policy in [arch §5.1](docs/history/SmartReco_Architecture_v2_FINAL.md).
 
 **Measured.** Replaying the 7 eval personas (56 events), the planner declines to run for the one
 persona with no signal — 3 page views that never touched a course — so those events produce **zero**
@@ -310,9 +310,9 @@ economical and observable:
 - **`/admin/sync`** — active products vs chunks in Chroma vs queue depth, side by side, with a
   "Sync now" button.
 
-Full reasoning in [design.md §7](documentation/design.md). Hybrid retrieval over this (Chroma + FTS5
+Full reasoning in [design.md §7](docs/history/design-foundation.md). Hybrid retrieval over this (Chroma + FTS5
 fused by RRF) and the validate node are still _pending_ — see
-[arch §3](SmartReco_Architecture_v2_FINAL.md).
+[arch §3](docs/history/SmartReco_Architecture_v2_FINAL.md).
 
 ### Course artwork
 
@@ -548,7 +548,7 @@ before signing up.
 
 Verified with 24 behavior assertions (tracker executed in Node against a DOM stub) plus a live
 round-trip: the exact JSON `tracker.js` emits, POSTed to a running server and read back out of
-SQLite. [design.md §8](documentation/design.md).
+SQLite. [design.md §8](docs/history/design-foundation.md).
 
 _p95 latency: pending._
 
@@ -599,7 +599,7 @@ they already know — and a test asserts every reported gap really is absent fro
 **The output that matters is the gap list, not the score.** `missing_skills` becomes the retrieval
 query that drives both the advisor and the recommendations; a score with no gaps would be a vanity
 metric. Runs are stored with `is_current`, so re-scoring against a different role keeps the history
-that makes the number mean something. [arch §13.2](SmartReco_Architecture_v2_FINAL.md).
+that makes the number mean something. [arch §13.2](docs/history/SmartReco_Architecture_v2_FINAL.md).
 
 ---
 
@@ -683,7 +683,7 @@ inputs — real budget, real gaps — that make the advice good. So objections z
 stated budget, an enthusiastic *"how do I enrol?"* still resolves to cold.
 
 Intent is a high-water mark on the conversation, so a warm lead stays visible after the turn that
-produced it scrolls away. [arch §13.3](SmartReco_Architecture_v2_FINAL.md). A **hot** offer's "Enrol
+produced it scrolls away. [arch §13.3](docs/history/SmartReco_Architecture_v2_FINAL.md). A **hot** offer's "Enrol
 now" button (`chat.js::addOffer`) links straight to `/course/{slug}/enroll` — the buy page below —
 rather than the course page a **warm** offer's "See details" still points at.
 
@@ -722,7 +722,7 @@ as **never expires**, never as a guessed date.
 ## 7. Email — scheduler, digest, and the four formats
 
 Four message kinds share one transport, one Jinja environment, and one opt-out switch.
-[`app/mail/`](app/mail/). Design detail: [design.md §10](documentation/design.md).
+[`app/mail/`](app/mail/). Design detail: [design.md §10](docs/history/design-foundation.md).
 
 | Kind                    | Trigger                                | Won't send unless                                                             | Respects opt-out           |
 | ----------------------- | -------------------------------------- | ----------------------------------------------------------------------------- | -------------------------- |
@@ -1117,7 +1117,7 @@ Two things make this panel more than a CRUD screen bolted onto the schema:
 **Taken deliberately, for a four-day build:**
 
 - Server-rendered over React — the tracker needs real page loads, and a Node toolchain is a second
-  runtime to deploy ([design.md §2](documentation/design.md)).
+  runtime to deploy ([design.md §2](docs/history/design-foundation.md)).
 - SQLite over Postgres — one writer, many readers, WAL mode. Correct for this workload; the ceiling
   is real but far above a demo.
 - `init_db` over a migration tool — greenfield app with a four-day life. It now reconciles added

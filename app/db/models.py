@@ -161,7 +161,7 @@ class UserProfile(Base):
 
     # The rendered "WHAT YOU KNOW ABOUT THIS USER" chat prompt block (see
     # app/chat/brief.py), stored at write-time rather than rebuilt from this
-    # row + ResumeAnalysis + Recommendation on every chat turn — plan.md §1-5.
+    # row + ResumeAnalysis + Recommendation on every chat turn — docs/history/plan.md §1-5.
     # `brief_fingerprint` is a hash of exactly the fields the brief reads;
     # a mismatch means it's stale and the chat agent falls back to rendering
     # it live rather than serving outdated advice.

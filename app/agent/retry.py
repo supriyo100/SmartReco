@@ -2,10 +2,10 @@
 langchain_bridge.py's `mesh_fallback_middleware` each ran their own copy of
 this loop (fixed 1s/2s exponential, no jitter, no Retry-After) before this
 module existed. Duplication is exactly how the old fixed-25 recursion_limit
-bug and the three-different-truncation-lengths bug (plan.md §6) both
+bug and the three-different-truncation-lengths bug (docs/history/plan.md §6) both
 happened — the same knob tuned twice, differently, by accident.
 
-Why this matters for tokens, not just latency (plan.md §9): a retry re-sends
+Why this matters for tokens, not just latency (docs/history/plan.md §9): a retry re-sends
 the entire prompt — there is no partial-credit retry. Backing off badly means
 paying for the same prompt tokens more than once for no better a chance of
 success.

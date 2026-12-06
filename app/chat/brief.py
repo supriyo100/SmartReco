@@ -3,7 +3,7 @@
 `app/chat/agent.py:build_user_context()` used to re-derive this text from
 `UserProfile` + `ResumeAnalysis` + `Recommendation` on every single chat
 turn — three queries and a string assembly, paid again whether or not any of
-those rows had changed since the last message. See plan.md §1-5 for the
+those rows had changed since the last message. See docs/history/plan.md §1-5 for the
 measurement (2,150 prompt tokens on a thin profile) that motivated this.
 
 The fix is the same shape `app/chat/context.py` already uses for

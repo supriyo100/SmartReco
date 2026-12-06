@@ -81,6 +81,47 @@ class Settings(BaseSettings):
     def use_groq(self) -> bool:
         return self.ENV != "test" and bool(self.GROQ_API_KEY)
 
+    # --- Postgres connection pool (Task 3) ---------------------------------
+    # Explicit, so the numbers are a decision rather than library defaults:
+    # 10 steady connections + 20 burst, wait 30 s for one, recycle after 30 min
+    # (below typical server/LB idle timeouts), pre-ping to drop dead sockets.
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_TIMEOUT: int = 30
+    DB_POOL_RECYCLE: int = 1800
+
+    # --- Redis: refresh tokens, denylist, rate limits, budgets, job locks ---
+    REDIS_URL: str = "redis://localhost:6379/0"
+
+    # --- Auth tokens (Task 7) -------------------------------------------------
+    JWT_SECRET: str = "dev-change-me"
+    ACCESS_TTL_S: int = 900          # 15 min
+    REFRESH_TTL_S: int = 604_800     # 7 days
+
+    # --- Catalog source -------------------------------------------------------
+    # "synthetic" = data/synthetic (default, ~150 generated courses);
+    # "original"  = data/data_1 (the 12 hackathon courses).
+    CATALOG: str = "synthetic"
+
+    # --- Harness budget -------------------------------------------------------
+    DAILY_TOKEN_BUDGET: int = 50_000
+    # USD per 1M tokens (input, output). Approximate, as of 2026-12 — a
+    # dashboard number, not an invoice.
+    MODEL_PRICES: dict[str, tuple[float, float]] = {
+        "openai/gpt-oss-120b": (0.15, 0.60),
+        "openai/gpt-oss-20b": (0.075, 0.30),
+        "llama-3.3-70b-versatile": (0.59, 0.79),
+    }
+
+    # --- Observability (Task 11) ---------------------------------------------
+    # Empty endpoint = tracing is a no-op. Langfuse is enabled only when both
+    # keys are set.
+    OTEL_EXPORTER_OTLP_ENDPOINT: str = ""
+    OTEL_SERVICE_NAME: str = "smartreco"
+    LANGFUSE_HOST: str = "http://localhost:3000"
+    LANGFUSE_PUBLIC_KEY: str = ""
+    LANGFUSE_SECRET_KEY: str = ""
+
     SECRET_KEY: str = "dev"
     DATABASE_URL: str = "sqlite+aiosqlite:///./data/smartreco.db"
     CHROMA_DIR: str = "./chroma_data"
@@ -89,7 +130,7 @@ class Settings(BaseSettings):
     # A course description reaching a prompt (chat's _fmt_course, generate's
     # _fmt, rerank's _llm_rerank listing) used to be truncated at three
     # different lengths — 280/200/160 — tuned locally at each call site with
-    # no shared budget behind the numbers (plan.md §6/§8). One constant now.
+    # no shared budget behind the numbers (docs/history/plan.md §6/§8). One constant now.
     PROMPT_DESCRIPTION_CHARS: int = 200
 
     RERANK_MODE: str = "fusion"

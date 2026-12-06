@@ -153,7 +153,7 @@ async def build_user_context(user_id: int) -> tuple[str, dict]:
 
     Reads the brief `app/chat/brief.py` renders and stores at write-time
     (profile save, ATS run, recommendation refresh) rather than re-deriving
-    it from three tables on every chat turn — plan.md §1-5. A stale or
+    it from three tables on every chat turn — docs/history/plan.md §1-5. A stale or
     never-populated brief (existing users, first deploy) is a cache miss,
     not an error: it falls back to rendering fresh and stores the result so
     the next turn is a hit.
@@ -478,7 +478,7 @@ async def answer(user_id: int, conversation_id: int, message: str) -> dict:
     knowledge = f"WHAT YOU KNOW ABOUT THIS USER:\n{redact_pii(context)}"
     if compacted:
         knowledge += f"\n\n{redact_pii(compacted)}"
-    # plan.md §10: a course and a 15-minute primer are different answers to
+    # docs/history/plan.md §10: a course and a 15-minute primer are different answers to
     # the same question depending on how much time someone actually has.
     # Nothing else asks for it, so nudge for it once, on the opening turn —
     # not every turn, which would read as nagging.
