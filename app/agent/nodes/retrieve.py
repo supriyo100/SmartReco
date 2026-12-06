@@ -195,7 +195,7 @@ async def run(user_id: int) -> tuple[list[Product], dict]:
     is the cold-start case (§5.2), and the caller marks the result so the
     narrative never claims a targeted match it cannot justify.
     """
-    from app.chat.retrieval import fallback_catalog, retrieve
+    from app.rag import fallback_catalog, retrieve
 
     queries, facts = await build_queries(user_id)
     facts["queries"] = [q["text"] for q in queries]
@@ -205,7 +205,7 @@ async def run(user_id: int) -> tuple[list[Product], dict]:
         facts["cold_start"] = True
         return await fallback_catalog(top_k=8), facts
 
-    # Fused across QUERIES here, where chat/retrieval fuses across RETRIEVERS —
+    # Fused across QUERIES here, where app.rag fuses across RETRIEVERS —
     # the same operator applied at a different level. Reusing chat retrieval
     # means the reranker, the budget filter and the degradation path are all
     # shared.

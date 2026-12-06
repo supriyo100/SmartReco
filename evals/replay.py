@@ -11,7 +11,7 @@ The one thing that *is* substituted is the retriever, behind `mode`:
   lexical   deterministic term-overlap scoring, defined below. No embeddings,
             no Chroma, no API key, no network — so the suite runs in CI, on a
             laptop with no credentials, and identically on every machine.
-  semantic  the real hybrid path (`app.chat.retrieval.retrieve`), which needs
+  semantic  the real hybrid path (`app.rag.retrieve`), which needs
             an embedded Chroma collection.
 
 Both are reported with the mode stamped on every row, because a lexical
@@ -91,9 +91,11 @@ def retrieve_lexical(query: str, products: list[Product], top_k: int,
 
 async def seed_catalog(dirpath: str = "data/data_1") -> int:
     """Load the real curated catalog into `products`. Idempotent."""
-    from app.catalog.sync_sql import sync
+    from app.rag.ingest import ingest
 
-    await sync(dirpath, allow_pending=True)
+    async with async_session() as s:
+        await ingest(s, dirpath)
+        await s.commit()
     async with async_session() as s:
         rows = (await s.execute(
             select(Product).where(Product.is_active.is_(True))
@@ -207,7 +209,7 @@ async def retrieve_candidates(user_id: int, products: list[Product],
 
     for query in queries:
         if mode == "semantic":
-            from app.chat.retrieval import retrieve as hybrid
+            from app.rag import retrieve as hybrid
 
             hits, _path = await hybrid(query["text"], top_k=PER_QUERY,
                                        max_price=facts.get("budget_max"),

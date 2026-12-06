@@ -1,31 +1,24 @@
 {% extends "base.html" %}
-{% block title %}Vector sync — SmartReco admin{% endblock %}
+{% block title %}Vector index — SmartReco admin{% endblock %}
 {% block content %}
 <section>
-  <h1>Vector sync</h1>
-  <p class="muted">Every product write enqueues a row here in the same transaction, and a
-  background job drains it into Chroma every 30 seconds. This page is where the two stores
-  can be compared.</p>
+  <h1>Vector index</h1>
+  <p class="muted">Products and their embedded chunks live in the same Postgres and are written
+  in the same transaction, so the two cannot drift apart. This page shows the index and
+  re-embeds any active product that has no chunks.</p>
 
   <table class="grid">
-    <tr><th>Active products (SQL)</th><td>{{ sync.active_products }}</td></tr>
-    <tr><th>Chunks in Chroma</th>
-        <td>
-          {% if sync.chroma_chunks is not none %}{{ sync.chroma_chunks }}
-          {% else %}<span class="muted">unavailable — {{ sync.chroma_error }}</span>{% endif %}
-        </td></tr>
-    <tr><th>Queue pending</th>
-        <td{% if sync.pending %} class="warn"{% endif %}>{{ sync.pending }}</td></tr>
-    <tr><th>Synced</th><td>{{ sync.done }}</td></tr>
-    <tr><th>Failed</th>
-        <td{% if sync.failed %} class="error"{% endif %}>{{ sync.failed }}</td></tr>
+    <tr><th>Active products</th><td>{{ sync.active_products }}</td></tr>
+    <tr><th>Chunks (pgvector)</th><td>{{ sync.chunks }}</td></tr>
+    <tr><th>Active products without chunks</th>
+        <td{% if sync.unindexed %} class="warn"{% endif %}>{{ sync.unindexed }}</td></tr>
   </table>
 
   <p class="muted">Chunk count is normally higher than the product count: curated courses are
   ingested as several chunks each, while products created in the admin form are one.</p>
 
   <form method="post" action="/admin/sync" class="inline">
-    <button type="submit">Sync now</button>
+    <button type="submit">Re-index missing</button>
   </form>
   <p><a href="/admin">← Dashboard</a></p>
 </section>

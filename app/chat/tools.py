@@ -20,10 +20,10 @@ from dataclasses import dataclass
 from langchain.tools import ToolRuntime, tool
 from sqlalchemy import select
 
-from app.chat.retrieval import retrieve
 from app.config import settings
 from app.db.models import Product, UserProfile
 from app.db.session import session_scope
+from app.rag import retrieve
 
 log = logging.getLogger("chat.tools")
 

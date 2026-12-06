@@ -360,17 +360,6 @@ class Recommendation(Base):
     __table_args__ = (Index("ix_recs_user_current", "user_id", "is_current"),)
 
 
-class VectorOutbox(Base):
-    __tablename__ = "vector_outbox"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    product_id: Mapped[int] = mapped_column(Integer)
-    op: Mapped[str] = mapped_column(String)  # upsert | delete
-    status: Mapped[str] = mapped_column(String, default="pending")
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
-    last_error: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-
 class AgentRun(Base):
     __tablename__ = "agent_runs"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -428,14 +417,6 @@ class DigestLog(Base):
     sent_date: Mapped[str] = mapped_column(String)
     status: Mapped[str] = mapped_column(String, default="sent")
     __table_args__ = (UniqueConstraint("user_id", "sent_date"),)
-
-
-class EmbeddingCache(Base):
-    __tablename__ = "embedding_cache"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    text_hash: Mapped[str] = mapped_column(String, unique=True)
-    vector: Mapped[dict] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 class Setting(Base):

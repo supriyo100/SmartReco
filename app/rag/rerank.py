@@ -1,36 +1,30 @@
-"""Reranking for chat retrieval — the second stage after RRF fusion.
+"""Second-stage re-ranking: score (query, course) pairs jointly.
 
-Why a second stage at all. RRF fuses two *rankings*, and that is its strength
-and its ceiling: it never looks at the query and the document together. It
-knows "Chroma put this 3rd and FTS put it 7th" and nothing about whether the
-course actually answers what was asked. That is fine for pulling 24 plausible
-candidates out of a catalog; it is not enough to choose the three a career
-advisor will name.
+Why a second stage at all. RRF fuses two *rankings* and never looks at the query
+and the document together. It knows "the vector index put this 3rd and full-text
+put it 7th" and nothing about whether the course actually answers what was
+asked. Fusion is good for recall over the catalog; choosing the three courses an
+advisor will name needs precision, which a model that reads query and course
+*together* provides.
 
-Three modes, behind `RERANK_MODE`, each a different point on the cost/quality
-curve:
+Four modes behind `RERANK_MODE`, each a point on the cost/quality curve:
 
-  fusion         — RRF order, unchanged. Zero extra cost. The baseline.
-  cross_encoder  — deterministic lexical+structural scoring of (query, course)
-                   pairs in Python. No model call, no network, ~1 ms for 24
-                   candidates.
-  llm            — one cheap structured call that scores the shortlist.
-                   Best quality, one extra LLM call per turn.
+  fusion         RRF order unchanged. Zero cost. The baseline.
+  heuristic      Deterministic lexical/structural pair features in Python
+                 (`pair_features`). Microseconds, no model files. Also the
+                 fallback when the neural model cannot load.
+  cross_encoder  ms-marco-MiniLM-L-6-v2 via fastembed (ONNX, CPU). A real
+                 transformer cross-encoder: ~20-40 ms for 20 candidates. Default.
+  llm            One structured LLM call that scores the shortlist. Needs a key;
+                 falls back to cross_encoder.
 
-`cross_encoder` here is a *feature-based* pair scorer, not a transformer. That
-naming needs stating plainly: a real neural cross-encoder (a MiniLM trained on
-MS MARCO) would mean a torch dependency, a model download, and CPU inference on
-the critical path of a chat turn — for a 12-course catalog. What actually
-matters about a cross-encoder is the *shape*: it scores the query jointly with
-each document instead of comparing two independent rankings. This does that,
-deterministically and in microseconds. Where a real one would win is semantic
-paraphrase, and the vector half of the hybrid already covers that.
-
-Every mode is deterministic except `llm`, and every mode returns the same type,
-so switching is a config change rather than a code change.
+Every mode returns the same shape, so switching is configuration, not code, and
+the mode actually used is reported so a degraded request is visible.
 """
 from __future__ import annotations
 
+import asyncio
+import functools
 import logging
 import math
 import re
@@ -126,7 +120,7 @@ _W = {"overlap": 0.34, "title_hit": 0.26, "tag_hit": 0.18,
       "phrase": 0.14, "coverage": 0.08}
 
 
-def cross_encode_score(query: str, p: Product) -> float:
+def heuristic_score(query: str, p: Product) -> float:
     feats = pair_features(query, p)
     return sum(_W[k] * v for k, v in feats.items())
 
@@ -153,41 +147,70 @@ def _profile_bonus(p: Product, profile_terms: set[str], level: str | None) -> fl
     return bonus
 
 
+@functools.cache
+def _load_cross_encoder():
+    from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+    return TextCrossEncoder(model_name=settings.RERANK_MODEL)
+
+
+def _rerank_text(p: Product) -> str:
+    """What the cross-encoder reads for a course: title first, then the
+    description and tags. Truncated: MiniLM sees at most 512 tokens anyway."""
+    tags = ", ".join(p.tags or []) if isinstance(p.tags, list) else ""
+    return f"{p.title}. {(p.description or '')[:900]} Topics: {tags}"
+
+
+def _neural_scores(query: str, candidates: list[Product]) -> list[float]:
+    model = _load_cross_encoder()
+    return [float(x) for x in model.rerank(query, [_rerank_text(p) for p in candidates])]
+
+
+def _order(scored: list[tuple[float, Product]], candidates: list[Product]):
+    # Stable on ties: fusion order (the input order) is the tiebreak, so a
+    # zero-signal query degrades exactly to fusion rather than to arbitrary.
+    pos = {id(p): i for i, p in enumerate(candidates)}
+    scored.sort(key=lambda sp: (-sp[0], pos[id(sp[1])]))
+    return scored
+
+
 async def rerank(query: str, candidates: list[Product], top_k: int,
                  *, profile_terms: set[str] | None = None,
                  level: str | None = None,
-                 mode: str | None = None) -> tuple[list[Product], str]:
-    """Reorder candidates. Returns (products, mode_actually_used).
-
-    The returned mode is not always the requested one: `llm` falls back to
-    `cross_encoder` when Mesh is unavailable, and the caller records which ran
-    so a degraded turn is visible rather than silent — the same discipline the
-    retrieval path uses.
-    """
+                 mode: str | None = None) -> tuple[list[Product], list[float], str]:
+    """Reorder candidates. Returns (products, scores, mode_actually_used)."""
     mode = (mode or settings.RERANK_MODE or "fusion").lower()
-    if not candidates or mode == "fusion":
-        return candidates[:top_k], "fusion"
+    if not candidates or mode == "fusion" or not (query or "").strip():
+        n = len(candidates[:top_k])
+        return candidates[:top_k], [1.0 / (60 + i) for i in range(1, n + 1)], "fusion"
 
     if mode == "llm":
         ranked = await _llm_rerank(query, candidates, top_k)
         if ranked is not None:
-            return ranked, "llm"
+            return ranked, [float(top_k - i) for i in range(len(ranked))], "llm"
         log.info("rerank: llm unavailable, falling back to cross_encoder")
         mode = "cross_encoder"
 
-    scored = [
-        (cross_encode_score(query, p)
-         + _profile_bonus(p, profile_terms or set(), level), p)
-        for p in candidates
-    ]
-    # Stable on ties: RRF order (the input order) is the tiebreak, so a
-    # zero-signal query degrades exactly to fusion rather than to arbitrary.
-    order = {id(p): i for i, p in enumerate(candidates)}
-    scored.sort(key=lambda sp: (-sp[0], order[id(sp[1])]))
+    bonus = {id(p): _profile_bonus(p, profile_terms or set(), level) for p in candidates}
+
+    if mode == "cross_encoder":
+        try:
+            raw = await asyncio.to_thread(_neural_scores, query, candidates)
+            # Profile nudges are on a 0-1 scale; MiniLM logits span roughly
+            # -11..+11, so the bonus is scaled to stay a tiebreaker.
+            scored = [(r + 10.0 * bonus[id(p)], p) for r, p in zip(raw, candidates)]
+            scored = _order(scored, candidates)[:top_k]
+            return [p for _, p in scored], [s for s, _ in scored], "cross_encoder"
+        except Exception as exc:
+            log.warning("rerank: cross-encoder unavailable (%s); using heuristic", exc)
+            mode = "heuristic"
+
+    scored = [(heuristic_score(query, p) + bonus[id(p)], p) for p in candidates]
+    scored = _order(scored, candidates)[:top_k]
     if log.isEnabledFor(logging.DEBUG):
-        for score, p in scored[:top_k]:
+        for score, p in scored:
             log.debug("rerank %.3f %s %s", score, p.slug, pair_features(query, p))
-    return [p for _, p in scored[:top_k]], "cross_encoder"
+    return [p for _, p in scored], [s for s, _ in scored], "heuristic"
 
 
 async def _llm_rerank(query: str, candidates: list[Product],

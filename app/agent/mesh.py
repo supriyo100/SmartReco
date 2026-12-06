@@ -3,10 +3,9 @@
 ▲A2  structured_call: MODEL_FAST first; on parse failure retry once with
      MODEL_FAST_FALLBACK (gpt-4o-mini — reliable json_schema). The v1 trap
      list knew response_format fails silently; this is the runtime answer.
-▲A5  embed_batch: one POST per batch, read-through EmbeddingCache.
+Embeddings are local (app/rag/embed.py), not an API call.
 """
 import asyncio
-import hashlib
 import json
 import logging
 import time
@@ -148,23 +147,6 @@ async def writer_call(messages: list, schema: dict) -> tuple[dict, str]:
     # The model that actually answered, which is not necessarily the one asked
     # for — `agent_runs.model_used` must record what ran, not what we intended.
     return _parse_json(resp.choices[0].message.content), resp.model
-
-
-def _h(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-async def embed_batch(texts: list[str], *,
-                      is_query: bool = False) -> list[list[float]]:
-    """▲A5: one call for the whole batch, with read-through cache.
-
-    Delegates to app/agent/embeddings.py, which owns backend selection and the
-    Mesh→local failover. Kept here as the import site every caller already
-    uses, so adding the fallback did not mean editing every call site.
-    """
-    from app.agent.embeddings import embed_batch as _embed
-
-    return await _embed(texts, is_query=is_query)
 
 
 async def list_models() -> list[str]:

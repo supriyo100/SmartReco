@@ -91,8 +91,8 @@
           {% else %}
             <input type="text" id="embed_model" name="embed_model" value="{{ embed_model }}">
           {% endif %}
-          <div class="muted small">Only used while <code>EMBED_BACKEND</code> resolves to Mesh —
-          the local nomic model serves embeddings otherwise (app/agent/embeddings.py).</div>
+          <div class="muted small">Unused by retrieval: course search embeds locally with
+          <code>RAG_EMBED_MODEL</code> (app/rag/embed.py).</div>
         </td>
       </tr>
     </table>

@@ -59,23 +59,6 @@ class Settings(BaseSettings):
     CHAT_USER_DAILY_TOKEN_LIMIT: int = 50_000
     CHAT_GLOBAL_DAILY_TOKEN_LIMIT: int = 300_000
 
-    # --- Embeddings ---------------------------------------------------------
-    # Groq serves no embedding models, so the embedding fallback has to be
-    # local. nomic-embed-text-v1 runs on CPU via sentence-transformers: 768
-    # dims, no API key, no per-call cost, and it cannot run out of balance.
-    #
-    # A dimension change invalidates the Chroma collection — vectors from two
-    # different models are not comparable — so switching providers means
-    # re-ingesting. `EMBED_BACKEND` makes that an explicit choice rather than a
-    # silent consequence of a key expiring mid-run.
-    #   auto   → Mesh when its key works, else local
-    #   mesh   → Mesh only (fail loudly)
-    #   local  → local only (no network)
-    EMBED_BACKEND: str = "auto"
-    LOCAL_EMBED_MODEL: str = "nomic-ai/nomic-embed-text-v1"
-    LOCAL_EMBED_DIM: int = 768
-    # Public model, so this is optional — it only raises HF Hub rate limits.
-    HUGGINGFACE_API_KEY: str = ""
 
     @property
     def use_groq(self) -> bool:
@@ -129,7 +112,6 @@ class Settings(BaseSettings):
 
     SECRET_KEY: str = "dev"
     DATABASE_URL: str = "postgresql+psycopg://smartreco:smartreco@localhost:5432/smartreco"
-    CHROMA_DIR: str = "./chroma_data"
     ENV: str = "development"
 
     # A course description reaching a prompt (chat's _fmt_course, generate's
@@ -138,7 +120,7 @@ class Settings(BaseSettings):
     # no shared budget behind the numbers (docs/history/plan.md §6/§8). One constant now.
     PROMPT_DESCRIPTION_CHARS: int = 200
 
-    RERANK_MODE: str = "fusion"
+    RERANK_MODE: str = "cross_encoder"   # fusion | heuristic | cross_encoder | llm
     FINGERPRINT_COS_THRESHOLD: float = 0.15
     TRIGGER_MIN_EVENTS: int = 8
     TRIGGER_DEBOUNCE_S: int = 90
@@ -187,21 +169,6 @@ class Settings(BaseSettings):
     def use_mesh(self) -> bool:  # DeepSeek 4.3: tests run without a key
         return self.ENV != "test" and bool(self.MESH_API_KEY)
 
-    @property
-    def can_embed(self) -> bool:
-        """Whether embeddings are possible at all.
-
-        Distinct from `use_mesh`, which several call sites were using to ask
-        this question. It is now almost always true: the local backend needs
-        no key and no network, so only ENV=test (where model downloads are not
-        wanted) and EMBED_BACKEND=mesh-without-a-key say otherwise.
-        """
-        if self.ENV == "test":
-            return False
-        mode = (self.EMBED_BACKEND or "auto").lower()
-        if mode == "mesh":
-            return bool(self.MESH_API_KEY)
-        return True     # "local" and "auto" both have a keyless path
 
 
 settings = Settings()

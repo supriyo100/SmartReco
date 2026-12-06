@@ -26,6 +26,9 @@ RUN uv sync --frozen --no-dev \
     && chown -R smartreco:smartreco /app /models
 
 USER smartreco
+# Bake the embedding + cross-encoder models into the image: no download at
+# container start, and the runtime needs no outbound network for retrieval.
+RUN python -m app.rag.embed --warm
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

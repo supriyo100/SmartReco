@@ -14,6 +14,17 @@ import json
 import pathlib
 
 COURSE_DIR = "data/data_1"
+CATALOG_DIRS = {"synthetic": "data/synthetic", "original": "data/data_1"}
+
+
+def catalog_dir(name: str | None = None) -> pathlib.Path:
+    """Directory of the active catalog (settings.CATALOG unless named)."""
+    from app.config import settings
+
+    key = (name or settings.CATALOG or "synthetic").lower()
+    if key not in CATALOG_DIRS:
+        raise SystemExit(f"unknown catalog {key!r}; expected one of {sorted(CATALOG_DIRS)}")
+    return pathlib.Path(CATALOG_DIRS[key])
 
 
 def strip_comments(course: dict) -> dict:
@@ -46,11 +57,11 @@ def load_all(dirpath: str = COURSE_DIR, keep_comments: bool = False) -> list[dic
     return courses
 
 
-def load_one(slug: str, dirpath: str = COURSE_DIR) -> dict | None:
+def load_one(slug: str, dirpath: str | None = None) -> dict | None:
     """Single-course read by slug, for request-time lookups (the enroll page,
     subscribed-courses) that don't need the whole catalog scanned. None if the
     slug has no curated file — callers fall back to Product-only data."""
-    path = pathlib.Path(dirpath) / f"{slug}.json"
+    path = pathlib.Path(dirpath or catalog_dir()) / f"{slug}.json"
     if not path.is_file():
         return None
     return strip_comments(json.loads(path.read_text(encoding="utf-8")))

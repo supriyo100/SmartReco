@@ -1,4 +1,4 @@
-"""Admin: product CRUD, ingest trigger, agent-run observability (arch §1.1).
+"""Admin: product CRUD (re-indexed in the same transaction), ingest trigger, agent-run observability (arch §1.1).
 
 Every route here is behind `require_admin`, applied once as a router-level
 dependency below.
@@ -16,12 +16,12 @@ from app.config import settings
 from app.db.models import (
     AgentRun,
     ChatMessage,
+    Chunk,
     DigestLog,
     Event,
     LLMCallLog,
     Product,
     User,
-    VectorOutbox,
 )
 from app.db.session import get_db
 from app.mail.sender import MAIL_DIR
@@ -47,11 +47,24 @@ def _split_list(raw: str) -> list[str]:
     return [item.strip() for item in (raw or "").split(",") if item.strip()]
 
 
-async def _queue_outbox(session, product_id: int, op: str) -> None:
-    """Any write to products enqueues a Chroma sync (§3.4 dual-write). Written
-    in the same transaction as the product itself — that is the whole point of
-    the outbox: SQLite and Chroma cannot diverge on a crash between them."""
-    session.add(VectorOutbox(product_id=product_id, op=op))
+async def _reindex(db: AsyncSession, product: Product) -> None:
+    """Re-embed one product's chunks in the request's own transaction. Rows and
+    vectors share one Postgres, so a product and its index commit or roll back
+    together — no outbox, no drain job, nothing to converge."""
+    from app.rag.ingest import reindex_product
+
+    await reindex_product(db, product)
+
+
+async def _index_status(db: AsyncSession) -> dict:
+    active = (await db.execute(
+        select(func.count(Product.id)).where(Product.is_active.is_(True)))).scalar() or 0
+    chunks = (await db.execute(select(func.count(Chunk.id)))).scalar() or 0
+    unindexed = (await db.execute(
+        select(func.count(Product.id)).where(
+            Product.is_active.is_(True),
+            ~select(Chunk.id).where(Chunk.product_id == Product.id).exists()))).scalar() or 0
+    return {"active_products": active, "chunks": chunks, "unindexed": unindexed}
 
 
 @router.get("")
@@ -62,8 +75,7 @@ async def dashboard(request: Request, db: AsyncSession = Depends(get_db)):
             select(func.count(Product.id)).where(Product.is_active.is_(True)))).scalar() or 0,
         "users": (await db.execute(select(func.count(User.id)))).scalar() or 0,
         "events": (await db.execute(select(func.count(Event.id)))).scalar() or 0,
-        "outbox_pending": (await db.execute(
-            select(func.count(VectorOutbox.id)).where(VectorOutbox.status == "pending"))).scalar() or 0,
+        "chunks": (await db.execute(select(func.count(Chunk.id)))).scalar() or 0,
     }
     return render(request, "admin/dashboard.html", counts=counts)
 
@@ -111,8 +123,8 @@ async def create_product(
         rating=rating,
     )
     db.add(product)
-    await db.flush()               # need the PK for the outbox row
-    await _queue_outbox(db, product.id, "upsert")
+    await db.flush()               # need the PK for the chunk rows
+    await _reindex(db, product)
     await db.commit()
     return RedirectResponse("/admin/products", status_code=303)
 
@@ -168,87 +180,74 @@ async def update_product(
     product.rating = rating
     product.is_active = is_active
     # Content changed, so the cached hash no longer describes it; clearing
-    # forces the next ingest to re-embed rather than skip.
+    # forces the next catalog ingest to rewrite it from the JSON source.
     product.content_hash = ""
-    await _queue_outbox(db, product.id, "upsert" if is_active else "delete")
+    await _reindex(db, product)
     await db.commit()
     return RedirectResponse("/admin/products", status_code=303)
 
 
 @router.post("/products/{product_id}/delete")
 async def delete_product(product_id: int, db: AsyncSession = Depends(get_db)):
-    """Soft delete (arch §1.1): is_active=false, plus a Chroma delete so the
-    course stops being retrievable. The row stays — events and stored
+    """Soft delete (arch §1.1): is_active=false, and its chunks go in the same
+    transaction so the course stops being retrievable. The row stays — events and stored
     recommendations reference it, and a hard delete would orphan them."""
     product = (await db.execute(
         select(Product).where(Product.id == product_id))).scalar_one_or_none()
     if product is None:
         raise HTTPException(404, "product not found")
     product.is_active = False
-    await _queue_outbox(db, product.id, "delete")
+    await _reindex(db, product)
     await db.commit()
     return RedirectResponse("/admin/products", status_code=303)
 
 
 @router.post("/ingest")
-async def trigger_ingest(request: Request):
-    """Re-run the catalog ingest over data/data_1 (§2).
+async def trigger_ingest(request: Request, db: AsyncSession = Depends(get_db)):
+    """Re-run the catalog ingest (settings.CATALOG) in this request's session.
+    Unchanged courses are skipped by content hash, so this is cheap to repeat."""
+    from app.catalog.loader import catalog_dir
+    from app.rag.ingest import ingest
 
-    ingest.main() is a CLI entry point: it reports by printing and returns None.
-    Rather than reimplement it, capture its stdout and show that — the report it
-    prints (per-course freshness, chunk counts) is exactly what an admin wants
-    to see after an ingest.
-    """
-    import contextlib
-    import io
-
-    from app.catalog.ingest import main as ingest_main
-
-    buf = io.StringIO()
+    directory = catalog_dir()
     try:
-        with contextlib.redirect_stdout(buf):
-            await ingest_main(allow_pending=True)
+        n = await ingest(db, directory)
+        await db.commit()
     except SystemExit as exc:                 # loader.py fails loudly by design
-        return render(request, "admin/dashboard.html", counts={},
-                      error=str(exc), output=buf.getvalue())
+        return render(request, "admin/dashboard.html", counts={}, error=str(exc))
     except Exception as exc:                  # surfaced in the UI, not a bare 500
         return render(request, "admin/dashboard.html", counts={},
-                      error=f"{type(exc).__name__}: {exc}", output=buf.getvalue())
+                      error=f"{type(exc).__name__}: {exc}")
+    status = await _index_status(db)
     return render(request, "admin/dashboard.html", counts={},
-                  message="ingest complete", output=buf.getvalue())
+                  message=(f"ingest complete — {n} courses from {directory}, "
+                           f"{status['chunks']} chunks indexed"))
 
 
 @router.get("/sync")
-async def sync_status(request: Request):
-    """Dual-write health: what SQL holds vs what Chroma holds, and the queue
-    between them. Divergence is meant to be visible, not inferred."""
-    from app.catalog.outbox import status as outbox_status
-
-    return render(request, "admin/sync.html", sync=await outbox_status())
+async def sync_status(request: Request, db: AsyncSession = Depends(get_db)):
+    """Index health: active products vs chunks, and any active product that has
+    no chunks (it would be invisible to vector search)."""
+    return render(request, "admin/sync.html", sync=await _index_status(db))
 
 
 @router.post("/sync")
-async def run_sync(request: Request):
-    """Drain the outbox now. The scheduler does this every 30s; this exists so
-    an admin who just edited a product can confirm it reached Chroma rather
-    than waiting and hoping."""
-    from app.catalog.outbox import drain_all
-    from app.catalog.outbox import status as outbox_status
-
+async def run_sync(request: Request, db: AsyncSession = Depends(get_db)):
+    """Re-embed every active product that has no chunks."""
+    rows = (await db.execute(
+        select(Product).where(
+            Product.is_active.is_(True),
+            ~select(Chunk.id).where(Chunk.product_id == Product.id).exists()))).scalars().all()
     try:
-        report = await drain_all()
+        for product in rows:
+            await _reindex(db, product)
+        await db.commit()
     except Exception as exc:
-        return render(request, "admin/sync.html", sync=await outbox_status(),
+        await db.rollback()
+        return render(request, "admin/sync.html", sync=await _index_status(db),
                       error=f"{type(exc).__name__}: {exc}")
-    if "skipped" in report:
-        return render(request, "admin/sync.html", sync=await outbox_status(),
-                      error=report["skipped"])
-    if "blocked" in report:
-        return render(request, "admin/sync.html", sync=await outbox_status(),
-                      error=report["blocked"])
-    return render(request, "admin/sync.html", sync=await outbox_status(),
-                  message=(f"synced — {report['upserted']} upserted, "
-                           f"{report['deleted']} deleted, {report['failed']} failed"))
+    return render(request, "admin/sync.html", sync=await _index_status(db),
+                  message=f"re-indexed {len(rows)} products")
 
 
 @router.get("/mail")

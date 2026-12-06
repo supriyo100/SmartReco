@@ -12,8 +12,8 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.chat.agent import _enforce_grounding, _offline_reply
-from app.chat.retrieval import fts_query
 from app.main import app
+from app.rag.search import or_tsquery as fts_query
 
 # --- grounding ---------------------------------------------------------------
 

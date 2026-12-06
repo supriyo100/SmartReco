@@ -37,7 +37,6 @@ from sqlalchemy import select
 
 from app.agent.providers import any_chat_provider
 from app.chat.context import compact, extract_facts, retrieval_query, split_horizons
-from app.chat.retrieval import fallback_catalog, retrieve
 from app.config import settings
 from app.db.models import (
     ChatMessage,
@@ -48,6 +47,7 @@ from app.db.models import (
     UserProfile,
 )
 from app.db.session import session_scope
+from app.rag import fallback_catalog, retrieve
 
 log = logging.getLogger("chat.agent")
 

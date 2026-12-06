@@ -26,7 +26,7 @@ keywords = [
     "recommendation",
     "rag",
     "mesh-api",
-    "chromadb",
+    "pgvector",
     "behavior-tracking",
     "hybrid-search",
     "vector-search",
@@ -84,9 +84,6 @@ dependencies = [
 
     # ---- Retrieval (local ONNX models, no torch) ----
     "fastembed>=0.4",
-    "chromadb>=1.0",            # legacy; removed with Task 6
-    "sentence-transformers>=5.1",  # legacy; removed with Task 6
-    "einops",                   # legacy (nomic model); removed with Task 6
 
     # ---- Scheduler / email ----
     "apscheduler>=3.11",
@@ -123,7 +120,7 @@ dev = [
 
 [project.scripts]
 smartreco = "app.main:run"
-seed-db = "app.db.seed:main"
+ingest-catalog = "app.rag.ingest:main"
 
 [project.urls]
 Homepage = "https://github.com/supriyochakraborty/smartreco"

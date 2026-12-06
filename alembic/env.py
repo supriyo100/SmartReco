@@ -7,9 +7,9 @@ them would delete every paused chat conversation.
 import asyncio
 import logging.config
 
-from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from alembic import context
 from app.config import settings
 from app.db import session as _session  # noqa: F401  (Windows selector loop policy)
 from app.db.models import Base

@@ -25,7 +25,7 @@ from app.chat.pathway import (
     _stage_order,
     build_pathway_async,
 )
-from app.chat.rerank import cross_encode_score, pair_features, rerank
+from app.rag.rerank import heuristic_score, pair_features, rerank
 
 
 class _P:
@@ -73,19 +73,19 @@ def test_title_terms_outscore_description_terms():
     titled = _P(9, "Kubernetes for MLOps", tags=[], description="")
     buried = _P(10, "Generic Bootcamp", tags=[],
                 description="We briefly mention kubernetes somewhere here.")
-    assert cross_encode_score("kubernetes", titled) > cross_encode_score("kubernetes", buried)
+    assert heuristic_score("kubernetes", titled) > heuristic_score("kubernetes", buried)
 
 
 async def test_rerank_promotes_the_relevant_course():
     """The whole point: RRF put DS first, reranking must fix that."""
-    ranked, mode = await rerank("RAG and vector databases", [DS, MLOPS, RAG],
-                                top_k=3, mode="cross_encoder")
-    assert mode == "cross_encoder"
+    ranked, _scores, mode = await rerank("RAG and vector databases", [DS, MLOPS, RAG],
+                                         top_k=3, mode="heuristic")
+    assert mode == "heuristic"
     assert ranked[0].id == RAG.id
 
 
 async def test_fusion_mode_is_a_passthrough():
-    ranked, mode = await rerank("anything", [DS, MLOPS, RAG], top_k=2,
+    ranked, _scores, mode = await rerank("anything", [DS, MLOPS, RAG], top_k=2,
                                 mode="fusion")
     assert mode == "fusion"
     assert [p.id for p in ranked] == [DS.id, MLOPS.id]
@@ -94,14 +94,14 @@ async def test_fusion_mode_is_a_passthrough():
 async def test_signal_free_query_keeps_fusion_order():
     """A query with no usable terms must degrade to the input order, not to
     an arbitrary one — otherwise reranking makes results worse than not."""
-    ranked, _ = await rerank("the and of", [DS, MLOPS, RAG], top_k=3,
-                             mode="cross_encoder")
+    ranked, _, _ = await rerank("the and of", [DS, MLOPS, RAG], top_k=3,
+                                mode="heuristic")
     assert [p.id for p in ranked] == [DS.id, MLOPS.id, RAG.id]
 
 
 async def test_rerank_never_invents_or_drops_candidates():
-    ranked, _ = await rerank("mlops kubernetes", [DS, MLOPS, RAG], top_k=3,
-                             mode="cross_encoder")
+    ranked, _, _ = await rerank("mlops kubernetes", [DS, MLOPS, RAG], top_k=3,
+                                mode="heuristic")
     assert sorted(p.id for p in ranked) == sorted([DS.id, MLOPS.id, RAG.id])
 
 
