@@ -54,6 +54,9 @@ async def check_and_charge(user_id: int | None, tokens: int) -> BudgetState:
     try:
         used = int(await r.get(key) or 0)
         if used >= limit:
+            from app.observability import BUDGET_REJECTIONS
+
+            BUDGET_REJECTIONS.inc()
             raise BudgetExceeded(BudgetState(used, limit))
         if tokens > 0:
             used = int(await r.incrby(key, tokens))

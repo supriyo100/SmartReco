@@ -14,13 +14,12 @@ from app.auth.routes import router as auth_router
 from app.catalog.routes import router as catalog_router
 from app.chat.routes import router as chat_router
 from app.config import settings
+from app.observability import setup_observability, shutdown_observability
 from app.profiles.routes import router as profile_router
 from app.tracking.queue import writer_loop
 from app.tracking.routes import router as tracking_router
 from app.web.routes import router as web_router
 from fastapi import Depends, FastAPI, Request
-
-logging.basicConfig(level=logging.INFO)
 
 
 @asynccontextmanager
@@ -49,9 +48,12 @@ async def lifespan(app: FastAPI):
         scheduler.shutdown(wait=False)
     writer.cancel()
     await checkpoint.shutdown()
+    shutdown_observability()
 
 
 app = FastAPI(title="SmartReco", lifespan=lifespan)
+# Metrics + /metrics always; tracing and Langfuse only when configured.
+setup_observability(app)
 app.mount("/static", StaticFiles(directory="app/web/static"), name="static")
 
 # Runs before every route: fills request.state.{user_id, role, session_id},

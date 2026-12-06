@@ -11,11 +11,12 @@ export DATABASE_URL TEST_DATABASE_URL CATALOG
 up:            ## app + postgres + redis
 	docker compose up -d --build
 
-up-obs:        ## + otel-collector + jaeger
-	docker compose --profile obs up -d --build
+up-obs:        ## + otel-collector + jaeger (traces at http://localhost:16686)
+	OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 docker compose --profile obs up -d --build
 
-up-full:       ## + langfuse (heavy: ~4-6 GB RAM)
-	docker compose --profile obs --profile llmobs up -d --build
+up-full:       ## + langfuse (http://localhost:3000; heavy: ~4-6 GB RAM)
+	OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 LANGFUSE_PUBLIC_KEY=pk-lf-local \
+	  LANGFUSE_SECRET_KEY=sk-lf-local docker compose --profile obs --profile llmobs up -d --build
 
 down:
 	docker compose --profile obs --profile llmobs down

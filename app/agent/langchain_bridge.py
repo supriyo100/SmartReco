@@ -107,6 +107,11 @@ async def provider_fallback_middleware(request: ModelRequest, handler):
                 mark_up(name)
                 response = _strip_think(response)
                 usage = _usage_from_result(response.result)
+                from app.harness.llm import cost_usd
+                from app.observability import record_llm_usage
+
+                record_llm_usage(provider=name, model=model_name, kind="chat", tokens=usage[2],
+                                 cost_usd=cost_usd(model_name, usage[0], usage[1]))
                 await record_llm_call(
                     kind="chat", provider=name, model=model_name, user_id=user_id,
                     conversation_id=conversation_id, attempt=attempt + 1,

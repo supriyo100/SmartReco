@@ -411,10 +411,15 @@ async def answer(user_id: int, conversation_id: int, message: str, *,
     try:
         agent = await _get_agent()
         with use_tool_context(ToolContext(user_id, role, conversation_id)):
+            from app.observability import langchain_callbacks
+
             result = await agent.ainvoke(
                 {"messages": lc_messages},
                 config={"configurable": {"thread_id": thread_id},
-                        "recursion_limit": RECURSION_LIMIT},
+                        "recursion_limit": RECURSION_LIMIT,
+                        "callbacks": langchain_callbacks(),
+                        "metadata": {"langfuse_user_id": str(user_id),
+                                     "langfuse_session_id": f"conv-{conversation_id}"}},
                 context=ChatContext(user_id=user_id, knowledge=knowledge,
                                     conversation_id=conversation_id),
             )

@@ -272,3 +272,26 @@ async def test_chat_agent_builds_with_harness_middleware():
                          "update_learner_profile", "refresh_recommendations"}
     finally:
         await checkpoint.shutdown()
+
+
+async def test_complete_records_token_and_cost_metrics(fake_llm):
+    from app.harness.llm import complete
+    from app.observability import LLM_COST_USD, LLM_TOKENS
+
+    fake_llm(["ok"], model="openai/gpt-oss-120b")
+    labels = {"provider": "primary", "model": "openai/gpt-oss-120b", "kind": "metric-test"}
+    await complete(kind="metric-test", messages=[{"role": "user", "content": "hi"}],
+                   model_tier="writer", principal=None, prompt=None)
+    assert LLM_TOKENS.labels(**labels)._value.get() == 120
+    assert LLM_COST_USD.labels(**labels)._value.get() > 0
+
+
+async def test_budget_rejection_is_counted(redis):
+    from app.harness.budget import BudgetExceeded, check_and_charge
+    from app.observability import BUDGET_REJECTIONS
+
+    before = BUDGET_REJECTIONS._value.get()
+    await check_and_charge(5, 50_000)
+    with pytest.raises(BudgetExceeded):
+        await check_and_charge(5, 1)
+    assert BUDGET_REJECTIONS._value.get() == before + 1

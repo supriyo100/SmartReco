@@ -10,8 +10,9 @@ Around every call it does the same seven things, so no call site can forget one:
     4. timeout    a hard per-attempt deadline (timeout_s)
     5. schema     with `response_model`, the reply must validate; on failure,
                   ONE repair turn quoting the validation error, then give up
-    6. record     a span (OpenTelemetry; exported when Task 11 wiring is on),
-                  an `llm_call_log` row per attempt, and the budget charge
+    6. record     an OTel span and a Langfuse generation (each when configured),
+                  token/cost metrics, an `llm_call_log` row per attempt, and
+                  the budget charge
     7. degrade    NoProviderAvailable when nothing could serve the call — callers
                   catch it and use their deterministic template path
 
@@ -151,7 +152,10 @@ async def complete(*, kind: str, messages: list[dict],
                      "content": f"Reply with only a JSON object matching this schema:\n{schema}"})
         kw["response_format"] = {"type": "json_object"}
 
-    with tracer.start_as_current_span(f"llm.{kind}") as span:
+    from app.observability import llm_generation, record_llm_usage
+
+    with tracer.start_as_current_span(f"llm.{kind}") as span,             llm_generation(f"llm.{kind}", model=model_tier, input=msgs,
+                           version=prompt.ref if prompt else None) as generation:
         span.set_attribute("gen_ai.operation.name", "chat")
         span.set_attribute("smartreco.llm.kind", kind)
         span.set_attribute("smartreco.llm.tier", model_tier)
@@ -188,6 +192,13 @@ async def complete(*, kind: str, messages: list[dict],
         span.set_attribute("gen_ai.usage.input_tokens", totals["prompt_tokens"])
         span.set_attribute("gen_ai.usage.output_tokens", totals["completion_tokens"])
         span.set_attribute("smartreco.llm.cost_usd", cost)
+        generation.update(model=model, output=text,
+                          usage_details={"input": totals["prompt_tokens"],
+                                         "output": totals["completion_tokens"]},
+                          cost_details={"total": cost},
+                          metadata={"provider": provider, "kind": kind})
+    record_llm_usage(provider=provider or "", model=model, kind=kind,
+                     tokens=totals["total_tokens"], cost_usd=cost)
 
     await check_and_charge(user_id, totals["total_tokens"])
     return LLMResult(text=text, parsed=parsed, usage=totals, cost_usd=cost,
