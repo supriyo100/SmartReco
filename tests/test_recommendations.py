@@ -223,6 +223,53 @@ async def test_a_blank_account_is_still_suppressed(db):
     assert reason == "cold_start_floor"
 
 
+async def test_events_with_no_product_do_not_clear_the_cold_start_floor(db):
+    """Found by evals/ — the mirror of the declared-profile bug above.
+
+    Three bare page views cleared COLD_START_MIN_EVENTS and authorised a full
+    generation, but `interests.load_events` drops every event with no product
+    (no product means no category means nothing a category vector can hold).
+    So the run started with a provably empty interest vector and could only
+    produce the catalog spread the floor exists to prevent.
+    """
+    from app.agent.triggers import should_run
+    from app.config import settings
+
+    user_id = await _make_user(declared=False, events=0)
+    async with async_session() as s:
+        for _ in range(settings.COLD_START_MIN_EVENTS + 2):
+            s.add(Event(event_uuid=uuid.uuid4().hex, user_id=user_id,
+                        session_id="s", event_type="page_view",
+                        product_id=None))
+        await s.commit()
+
+    run, reason, diagnostics = await should_run(user_id, "")
+    assert run is False
+    assert reason == "cold_start_floor"
+    # Both counts are reported: /admin/agent-runs has to be able to answer
+    # "why did this user never get recommendations".
+    assert diagnostics["events"] > diagnostics["signal_events"] == 0
+
+
+async def test_product_events_do_clear_the_floor(db):
+    """The fix must not suppress someone who genuinely browsed courses."""
+    from app.agent.triggers import should_run
+    from app.config import settings
+
+    product = await _make_product()
+    user_id = await _make_user(declared=False, events=0)
+    async with async_session() as s:
+        for _ in range(settings.COLD_START_MIN_EVENTS):
+            s.add(Event(event_uuid=uuid.uuid4().hex, user_id=user_id,
+                        session_id="s", event_type="product_view",
+                        product_id=product.id))
+        await s.commit()
+
+    run, reason, _ = await should_run(user_id, "")
+    assert run is True
+    assert reason == "first_run"
+
+
 async def test_debounce_suppresses_a_rapid_second_run(db):
     """Someone editing five profile fields must produce one run, not five."""
     from app.agent.triggers import should_run

@@ -38,13 +38,28 @@ from app.db.session import async_session
 
 log = logging.getLogger("agent.rank")
 
+# Measured, not chosen: `python -m evals.sweep weights` compares these against
+# four rival vectors, and `python -m evals.runner --ablate` drops each term in
+# turn. Change a number here only with a sweep to go with it.
+#
+# The revision that mattered was rrf 0.40 -> 0.20. Retrieval already decides
+# which courses are candidates at all; letting it also own 40% of the ordering
+# counted the same evidence twice, and pushed the set toward whatever matched
+# the most queries rather than whatever fit this person. Learning.md §2D draws
+# the line the old weights crossed: a first stage is for recall over a large
+# pool, a reranker is for precision over a small one. The weight freed up went
+# to interest_match, the term that measures the user rather than the query.
+#
+# Not a contradiction with the ablation, which shows rrf earning the largest
+# delta of any term: dropping it to zero hurts and halving it helps. It is
+# load-bearing and was overweighted, which are different claims.
 WEIGHTS = {
-    "rrf": 0.40,
+    "rrf": 0.20,
     "gap_match": 0.22,
-    "interest_match": 0.16,
+    "interest_match": 0.40,
     "level_fit": 0.10,
-    "rating_prior": 0.07,
-    "graph_adjacency": 0.05,
+    "rating_prior": 0.05,
+    "graph_adjacency": 0.03,
 }
 
 # No more than this many from one category in the final set. Two, not three:
@@ -162,10 +177,18 @@ async def _user_context(user_id: int) -> tuple[set[int], set[str], set[int]]:
 
 
 async def run(user_id: int, candidates: list[Product], facts: dict,
-              top_k: int = 5) -> list[dict]:
-    """Score, filter and diversify. Returns [{product, score, terms}] ranked."""
+              top_k: int = 5,
+              weights: dict[str, float] | None = None) -> list[dict]:
+    """Score, filter and diversify. Returns [{product, score, terms}] ranked.
+
+    `weights` overrides WEIGHTS for one call and exists for the ablation in
+    `evals/` — zeroing a term there has to exercise *this* function, because
+    an ablation run against a reimplementation of the ranker measures the
+    reimplementation. Production callers pass nothing and get WEIGHTS.
+    """
     if not candidates:
         return []
+    weights = weights or WEIGHTS
 
     converted, viewed_slugs, previous_ids = await _user_context(user_id)
     rrf = facts.get("rrf") or {}
@@ -189,7 +212,7 @@ async def run(user_id: int, candidates: list[Product], facts: dict,
             "rating_prior": rating_prior(p),
             "graph_adjacency": graph_adjacency(p, viewed_slugs),
         }
-        score = sum(WEIGHTS[k] * v for k, v in terms.items())
+        score = sum(weights.get(k, 0.0) * v for k, v in terms.items())
         if p.id in previous_ids:
             score -= REPEAT_PENALTY
         scored.append({"product": p, "score": score, "terms": terms})

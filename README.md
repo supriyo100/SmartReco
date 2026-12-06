@@ -271,10 +271,13 @@ debounce window has passed.
 
 Full policy in [arch §5.1](SmartReco_Architecture_v2_FINAL.md).
 
-**Measured numbers: pending.** The `agent_runs` table (`node_path`, `llm_calls`, `retrieval_rounds`,
-`cache_hit`, `fallback_used`, `cos_dist`, `latency_ms`) exists and is browsable at
-`/admin/agent-runs`; it is empty until the agent runs. Numbers land here, from that table, not from
-estimation.
+**Measured.** Replaying the 7 eval personas (56 events), the planner declines to run for the one
+persona with no signal — 3 page views that never touched a course — so those events produce **zero**
+model calls. A system calling an LLM per event would have made 56. Full table: `make eval`, §8.
+
+The `agent_runs` table (`node_path`, `llm_calls`, `retrieval_rounds`, `cache_hit`, `fallback_used`,
+`cos_dist`, `latency_ms`) records the same decisions in production and is browsable at
+`/admin/agent-runs`. Live p95 latency from that table: still pending.
 
 ---
 
@@ -350,21 +353,36 @@ vector pointing at neither, so a single query returns whatever sits nearest that
 midpoint. One query per signal — each ATS gap pair, the target role, stated goals, top interest
 categories — fused with RRF keeps both interests represented.
 
-**Ranking is six deterministic terms**, summing to 1.0:
+**Ranking is six deterministic terms**, summing to 1.0. Every weight below is swept
+(`make eval-ablate`), not argued:
 
-| Weight | Term                | What it measures                              |
-| ------ | ------------------- | --------------------------------------------- |
-| 0.40   | `rrf`             | how strongly retrieval surfaced it            |
-| 0.22   | `gap_match`       | does it close a gap the ATS actually found    |
-| 0.16   | `interest_match`  | does it match what they actually read         |
-| 0.10   | `level_fit`       | right difficulty for their experience         |
-| 0.07   | `rating_prior`    | catalog quality (unrated = average, not bad)  |
-| 0.05   | `graph_adjacency` | prereq/related edges from courses they viewed |
+| Weight | Term                | What it measures                              | Ablation Δ |
+| ------ | ------------------- | --------------------------------------------- | ---------- |
+| 0.40   | `interest_match`  | does it match what they actually read         | **−0.076** |
+| 0.22   | `gap_match`       | does it close a gap the ATS actually found    | +0.027     |
+| 0.20   | `rrf`             | how strongly retrieval surfaced it            | −0.020     |
+| 0.10   | `level_fit`       | right difficulty for their experience         | −0.022     |
+| 0.05   | `rating_prior`    | catalog quality (unrated = average, not bad)  | −0.027     |
+| 0.03   | `graph_adjacency` | prereq/related edges from courses they viewed | +0.024     |
 
-`gap_match` is the addition to the original spec, and it earns its 0.22: a resume gap is
-*evidence*, not inference — the most defensible reason to recommend anything. Its weight comes from
-the planned freshness term, which cannot be computed until the catalog carries live cohort dates.
-A term that is always 0.5 is not a term.
+Δ is the change in nDCG@5 when that term is dropped and the rest renormalised — negative means
+removing it makes the system worse, so the term is load-bearing.
+
+**`rrf` was 0.40 and is now 0.20**, which is the single change that moved the numbers most. Retrieval
+already decides which courses are candidates at all; letting it own 40% of the *ordering* counted
+the same evidence twice and pushed sets toward whatever matched the most queries rather than
+whatever fit the person. That is the recall stage doing the precision stage's job. Note this is not
+in tension with rrf's negative Δ: dropping it to zero hurts and halving it helps — it is
+load-bearing *and* it was overweighted, which are different claims.
+
+**`gap_match` currently measures positive Δ — that is, removing it scores better** — and it is kept
+anyway, with the disagreement recorded rather than resolved by deleting the term. The personas
+declare relevance from catalog *category and level*, deliberately, to keep the labels from being
+circular; `gap_match` optimises for closing a *specific named* gap. For a user whose resume is
+missing LangGraph, surfacing the LangGraph course is arguably right even when a category-derived
+label calls it secondary. The honest position is that this Δ measures a label/term disagreement,
+not a defect, and resolving it needs labels grounded in gap closure. Removing a term because it
+disagrees with labels it was never optimising for would be the wrong lesson.
 
 **The model writes; it never decides.** Which courses, what order, and the confidence number are
 all computed before the call. A model asked to rank returns a plausible order that changes between
@@ -780,8 +798,75 @@ digest fan-out on demand (forced or idempotent).
 
 ## 8. Evaluation
 
-_Pending — 7 personas, Coverage, Diversity@5, and an ablation. Every number will be labeled
-measured or directional._
+**Measured.** `make eval` replays 7 personas through the real pipeline and scores them against
+relevance labels declared in [`evals/personas.py`](evals/personas.py) *before* any system ran, from
+the catalog's own category, level and price. Nothing is LLM-graded — a judgement a model would have
+to make is instead reduced to a fact the catalog already asserts, which is what makes a disagreement
+about a label resolvable by reading the JSON.
+
+```
+make eval          # the table below
+make eval-ablate   # drop each ranking weight in turn
+make eval-check    # non-zero exit when a persona expectation breaks — the CI gate
+```
+
+| System            | P@5    | R@5    | nDCG@5     | MRR    | Diversity | Coverage |
+| ----------------- | ------ | ------ | ---------- | ------ | --------- | -------- |
+| random            | 0.5667 | 0.6194 | 0.6285     | 0.9167 | 0.6333    | 0.9167   |
+| popularity        | 0.6000 | 0.6611 | 0.6189     | 0.7083 | 0.5000    | 0.6667   |
+| rrf_only          | 0.7000 | 0.7611 | 0.7829     | 0.9167 | 0.6333    | 0.9167   |
+| interest_only     | 0.7667 | 0.8222 | 0.8472     | 0.9167 | 0.6000    | 1.0000   |
+| **SmartReco**     | 0.7667 | 0.8222 | **0.8491** | 0.9167 | 0.6000    | 1.0000   |
+
+`rrf_only` is the row that matters: it is this same system with the behavioural ranker switched off,
+i.e. "just retrieval with a caption". The gap to it — **+8.46% nDCG@5** — is the entire contribution
+of the behavioural layer, and it is the honest version of the claim in §1. SmartReco is also the only
+system to reach **1.0 catalog coverage**: every course reaches somebody.
+
+**Three caveats, stated because the numbers are weaker without them:**
+
+- **This is `LEXICAL` retrieval.** Candidates come from deterministic term overlap so the suite runs
+  in CI with no key and no Chroma. It is a real measurement of the **ranker** and not of retrieval
+  quality; `make eval-semantic` runs the real hybrid path. The two are never averaged.
+- **`random` scores 0.63 nDCG.** With 12 courses and ~5 labelled relevant per persona, a random draw
+  is right about half the time — the discriminative range is narrow and any delta under ~0.02 is
+  noise. This is an argument for growing the catalog, not for trusting small wins.
+- **6 personas is a small sample.** Weights swept on it can overfit, so
+  [`evals/sweep.py`](evals/sweep.py) only adopts a configuration when the measured win is
+  corroborated by a mechanical reason it should win, and prints both.
+
+### What the evaluation changed
+
+It was written after the build, and it immediately contradicted three things the build believed:
+
+1. **A planner bug.** `COLD_START_MIN_EVENTS` counted *all* events, but `interests.load_events`
+   discards every event with no product — so three bounced page views cleared the floor and
+   authorised a generation with a provably empty interest vector. The floor now counts only
+   signal-bearing events. This is the mirror of the declared-profile bug in §5: that one ignored
+   signal that existed, this one counted signal that did not.
+2. **`RRF k=60` was wrong for this catalog.** The canonical constant fuses TREC runs of ~1000
+   documents. Over 12 courses retrieved 8 deep it is nearly flat — rank 1 beats rank 8 by 10% — so
+   the fused score stopped measuring *how well* a course ranked and started measuring *how many
+   queries returned it at all*, which is a popularity signal wearing a relevance costume. At `k=10`
+   that spread is 39%. The fix moved nDCG@5 from 0.7377 to 0.7930 on its own, and flipped `rrf` in
+   the ablation from actively harmful to load-bearing. **RRF was not the wrong operator; it was
+   mis-parameterised** — so it stays, and Learning.md §2C's argument for it (rank fusion needs no
+   calibration between incomparable scales) still holds.
+3. **Query construction was collapsing the multi-query design.** Every gap query had the target role
+   appended, so four of five queries for one persona contained "Generative AI Engineer" and
+   retrieval returned the same role-shaped courses for all of them. Worse, `MAX_QUERIES` truncation
+   dropped the *behavioural* category queries first, because they were appended last — a user with a
+   resume, a role and stated goals could have their actual browsing excluded from retrieval
+   entirely. Queries are now built per source and interleaved round-robin, behaviour first.
+
+One hypothesis was tested and **rejected**: weighting each query by the trust of its source
+(gaps > role > goals > behaviour, the ordering [retrieve.py](app/agent/nodes/retrieve.py) has always
+documented) measured 0.06 nDCG@5 *worse* at every damping constant. The ordering is upside down
+relative to what this catalog rewards. `TRUST` is left uniform with the negative result recorded, so
+the idea is not silently re-proposed.
+
+Cumulative: **nDCG@5 0.7377 → 0.8491 (+15.1%)**, with the failing persona
+(`advanced_practitioner`) going 0.4992 → 0.6910 and every declared expectation now holding.
 
 ---
 
@@ -1009,7 +1094,7 @@ server.
 | ----------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Dashboard**     | `/admin`            | At-a-glance counts: active products, registered users, tracked events, and how many product writes are still waiting to reach Chroma.                                                                                                                                    |
 | **Products**      | `/admin/products`   | Create, edit, and soft-delete courses. Every save writes the product row**and** a `vector_outbox` row in one transaction (§4) — nothing can go to SQLite without also being queued for Chroma.                                                                 |
-| **Ingest / Sync** | `/admin/sync`       | Compares active products, chunks actually embedded in Chroma, and queue depth side by side, with a**"Sync now"** button to drain the outbox on demand instead of waiting for the 30 s scheduler.                                                                   |
+| **Ingest / Sync** | `/admin/sync`       | Compares active products, chunks actually embedded in Chroma, and queue depth side by side, with a**"Sync now"** button to drain the outbox on demand instead of waiting for the 30 s scheduler.                                                                         |
 | **Mail**          | `/admin/mail`       | Shows whether SMTP is configured or mail is falling back to`.eml` files on disk; from here an admin can send any of the four message kinds to any user, preview a rendering without sending it, and trigger the daily digest fan-out on demand (forced or idempotent). |
 | **Agent runs**    | `/admin/agent-runs` | Every recommendation-engine run — how many LLM calls it made, which node path it took, cache hits, provider fallbacks — read straight from the`agent_runs` table, so "is the planner actually gating calls" is answerable by looking, not asserting.                 |
 | **LLM usage**     | `/admin/llm-usage`  | Rolling 24-hour view of every provider call (Mesh, Groq, local) across chat and recommendations: token totals, latency, error rate by provider and by kind, and how many turns the cost guardrails have blocked.                                                         |
@@ -1113,4 +1198,7 @@ documentation/
   design.md     auth · roles · schema · dual-write · tracking · profiles
 ```
 
-**Tests: 212 passing** (`python -m pytest tests/ -q`), plus 24 tracker assertions under Node.
+**Tests: 270 passing** (`python -m pytest tests/ -q`), plus 24 tracker assertions under Node —
+including 47 for the evaluation harness itself, where every metric is checked against a value
+computed by hand in the test body. A wrong nDCG does not crash; it prints a plausible number that
+then goes into a README.

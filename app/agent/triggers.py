@@ -85,6 +85,17 @@ async def should_run(user_id: int, reason_hint: str = "") -> tuple[bool, str, di
         event_count = (await s.execute(
             select(func.count(Event.id)).where(Event.user_id == user_id)
         )).scalar() or 0
+        # Only the events the interest model can actually use. A bare
+        # page_view or a search that led nowhere carries no product, so it
+        # carries no category, and `interests.load_events` drops it on the
+        # floor — counting it here let three bounced page loads authorise a
+        # generation with a provably empty interest vector behind it. Same
+        # shape as the declared-profile bug below, mirrored: that one ignored
+        # signal that existed, this one counted signal that did not.
+        signal_events = (await s.execute(
+            select(func.count(Event.id)).where(Event.user_id == user_id,
+                                               Event.product_id.is_not(None))
+        )).scalar() or 0
         ats = (await s.execute(
             select(ResumeAnalysis)
             .where(ResumeAnalysis.user_id == user_id,
@@ -93,7 +104,8 @@ async def should_run(user_id: int, reason_hint: str = "") -> tuple[bool, str, di
 
     has_declared = bool(profile and (profile.target_role or profile.goals
                                      or profile.resume_text or profile.skills))
-    diagnostics.update({"events": event_count, "has_declared": has_declared,
+    diagnostics.update({"events": event_count, "signal_events": signal_events,
+                        "has_declared": has_declared,
                         "has_current": current is not None})
 
     # --- suppression, checked first -------------------------------------
@@ -110,7 +122,7 @@ async def should_run(user_id: int, reason_hint: str = "") -> tuple[bool, str, di
     # someone who typed a target role and uploaded a resume has told us more
     # than eight page views would, so they should not have to browse first.
     # That is precisely the case that was producing an empty page.
-    if not has_declared and event_count < settings.COLD_START_MIN_EVENTS:
+    if not has_declared and signal_events < settings.COLD_START_MIN_EVENTS:
         return False, "cold_start_floor", diagnostics
 
     # --- reasons to run --------------------------------------------------
