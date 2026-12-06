@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">SmartReco — auth and sessions</title>
+  <desc id="d">Login issues a 15-minute JWT access token and an opaque 7-day refresh token stored in Redis under a family id. Requests verify the JWT without a database hit. An expired access cookie is rotated transparently. Re-using a refresh token revokes the whole family. Logout denylists the access token id and revokes the family.</desc>
+  <style>
+    .bg{fill:#ffffff}
+    .ink{fill:#1f2937}.mute{fill:#4b5563}
+    .h{font-size:15px;font-weight:700}.b{font-size:13px}.s{font-size:11.5px}.n{font-size:12px;font-weight:700;fill:#ffffff}
+    .app{fill:#eff6ff;stroke:#2563eb}.ai{fill:#f5f3ff;stroke:#7c3aed}
+    .data{fill:#ecfdf5;stroke:#059669}.obs{fill:#fffbeb;stroke:#d97706}
+    .cli{fill:#f9fafb;stroke:#6b7280}.bad{fill:#fef2f2;stroke:#dc2626}
+    .dot-app{fill:#2563eb}.dot-ai{fill:#7c3aed}.dot-data{fill:#059669}.dot-obs{fill:#d97706}.dot-cli{fill:#6b7280}.dot-bad{fill:#dc2626}
+    .ln{stroke:#6b7280;stroke-width:1.6;fill:none}.dash{stroke-dasharray:5 4}.life{stroke:#9ca3af;stroke-width:1.2;stroke-dasharray:3 4}
+    .ah{fill:#6b7280}
+    rect{stroke-width:1.5}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0b1020}.ink{fill:#e5e7eb}.mute{fill:#9ca3af}
+      .app{fill:#0f1e3d}.ai{fill:#1e1636}.data{fill:#0b2a22}.obs{fill:#2a1f08}.cli{fill:#111827}.bad{fill:#2a0f12}
+      .ln{stroke:#9ca3af}.ah{fill:#9ca3af}.life{stroke:#4b5563}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="640" stroke="none"/>
+  <text class="ink h" x="40" y="36" text-anchor="start">Auth: stateless access, stateful refresh, theft detection</text>
+  <text class="mute b" x="40" y="56" text-anchor="start">app/auth/tokens.py · deps.py · routes.py — cookies for the browser, Bearer for API clients, same dependencies.</text>
+  <rect class="app" x="40" y="80" width="340" height="150" rx="10"/>
+  <text class="ink h" x="54" y="102" text-anchor="start">1 · POST /auth/login  (10/min)</text>
+  <text class="mute s" x="54" y="121" text-anchor="start">bcrypt verify → issue_tokens(user, role)</text>
+  <text class="mute s" x="54" y="137" text-anchor="start">access JWT  HS256 · 15 min · sub, role, jti, fam</text>
+  <text class="mute s" x="54" y="153" text-anchor="start">refresh  opaque random · 7 days</text>
+  <text class="mute s" x="54" y="169" text-anchor="start">cookies: httpOnly · SameSite=Lax · Secure on https</text>
+  <text class="mute s" x="54" y="185" text-anchor="start">+ csrf cookie (double submit)</text>
+  <rect class="data" x="430" y="80" width="340" height="150" rx="10"/>
+  <text class="ink h" x="444" y="102" text-anchor="start">Redis keys</text>
+  <text class="mute s" x="444" y="121" text-anchor="start">rt:{sha256(refresh)} → user, role, family, used</text>
+  <text class="mute s" x="444" y="137" text-anchor="start">rtfam:{family} → revoked flag (TTL 7 d)</text>
+  <text class="mute s" x="444" y="153" text-anchor="start">deny:{jti} → until access exp</text>
+  <text class="mute s" x="444" y="169" text-anchor="start">rl:{name}:{who}:{window} → counter</text>
+  <text class="mute s" x="444" y="185" text-anchor="start">login/refresh fail CLOSED (503) if Redis is down</text>
+  <rect class="app" x="820" y="80" width="340" height="150" rx="10"/>
+  <text class="ink h" x="834" y="102" text-anchor="start">2 · any request</text>
+  <text class="mute s" x="834" y="121" text-anchor="start">identity_middleware: Bearer or cookie</text>
+  <text class="mute s" x="834" y="137" text-anchor="start">decode_access → Principal (no DB hit)</text>
+  <text class="mute s" x="834" y="153" text-anchor="start">is_denied(jti)? → anonymous</text>
+  <text class="mute s" x="834" y="169" text-anchor="start">Depends: get_current_user · require_role('admin')</text>
+  <text class="mute s" x="834" y="185" text-anchor="start">verify_csrf on cookie-auth POST</text>
+  <path class="ln" d="M380,155 H426" marker-end="url(#a)"/>
+  <path class="ln dash" d="M816,155 H774" marker-end="url(#a)"/>
+  <rect class="ai" x="40" y="270" width="520" height="150" rx="10"/>
+  <text class="ink h" x="54" y="292" text-anchor="start">3 · access expired → rotate (transparent or POST /auth/refresh)</text>
+  <text class="mute s" x="54" y="311" text-anchor="start">HINCRBY rt:{hash} used 1  — atomic</text>
+  <text class="mute s" x="54" y="327" text-anchor="start">used == 1 → issue a new pair in the SAME family, re-read role from DB</text>
+  <text class="mute s" x="54" y="343" text-anchor="start">used  &gt; 1 → TokenReuse: someone replayed an old token</text>
+  <text class="mute s" x="54" y="359" text-anchor="start">            → revoke_family(family): every token of it dies</text>
+  <text class="mute s" x="54" y="375" text-anchor="start">family revoked → 401, sign in again</text>
+  <rect class="bad" x="640" y="270" width="520" height="150" rx="10"/>
+  <text class="ink h" x="654" y="292" text-anchor="start">Why rotation + families</text>
+  <text class="mute s" x="654" y="311" text-anchor="start">a stolen refresh token works once — then either the thief or</text>
+  <text class="mute s" x="654" y="327" text-anchor="start">the real user presents a used token, and the family is revoked</text>
+  <text class="mute s" x="654" y="343" text-anchor="start">for both. Role changes take effect at the next rotation</text>
+  <text class="mute s" x="654" y="359" text-anchor="start">(≤ 15 min), without a DB lookup on every request.</text>
+  <path class="ln" d="M300,230 V266" marker-end="url(#a)"/>
+  <rect class="app" x="40" y="460" width="520" height="110" rx="10"/>
+  <text class="ink h" x="54" y="482" text-anchor="start">4 · POST /auth/logout</text>
+  <text class="mute s" x="54" y="501" text-anchor="start">deny_access(jti, until exp) — the access token stops now</text>
+  <text class="mute s" x="54" y="517" text-anchor="start">revoke_family(family) — every refresh token of the session</text>
+  <text class="mute s" x="54" y="533" text-anchor="start">clear cookies</text>
+  <rect class="cli" x="640" y="460" width="520" height="110" rx="10"/>
+  <text class="ink h" x="654" y="482" text-anchor="start">Failure policy</text>
+  <text class="mute s" x="654" y="501" text-anchor="start">issuing credentials: fail closed (503)</text>
+  <text class="mute s" x="654" y="517" text-anchor="start">denylist, rate limits, budget: fail open (logged)</text>
+  <text class="mute s" x="654" y="533" text-anchor="start">job locks: fail closed (skip the run)</text>
+  <path class="ln" d="M300,420 V456" marker-end="url(#a)"/>
+  <rect class="app" x="40" y="601" width="14" height="14" rx="3"/>
+  <text class="mute s" x="60" y="612" text-anchor="start">request path</text>
+  <rect class="data" x="149.2" y="601" width="14" height="14" rx="3"/>
+  <text class="mute s" x="169.2" y="612" text-anchor="start">Redis state</text>
+  <rect class="ai" x="251.79999999999998" y="601" width="14" height="14" rx="3"/>
+  <text class="mute s" x="271.79999999999995" y="612" text-anchor="start">rotation</text>
+  <rect class="bad" x="334.59999999999997" y="601" width="14" height="14" rx="3"/>
+  <text class="mute s" x="354.59999999999997" y="612" text-anchor="start">threat model</text>
+</svg>

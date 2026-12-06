@@ -14,7 +14,8 @@ Four modes behind `RERANK_MODE`, each a point on the cost/quality curve:
                  (`pair_features`). Microseconds, no model files. Also the
                  fallback when the neural model cannot load.
   cross_encoder  ms-marco-MiniLM-L-6-v2 via fastembed (ONNX, CPU). A real
-                 transformer cross-encoder: ~20-40 ms for 20 candidates. Default.
+                 transformer cross-encoder: ~0.5 s on CPU for 20 candidates
+                 (evals/golden p50). Default.
   llm            One structured LLM call that scores the shortlist. Needs a key;
                  falls back to cross_encoder.
 

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">SmartReco — evaluation pipeline</title>
+  <desc id="d">Hand-labelled golden queries with graded relevance are run against a freshly built test database through five retrieval systems; metrics go to a results file, a markdown table, a CI gate and optionally Langfuse. A persona replay evaluation checks the recommendation pipeline.</desc>
+  <style>
+    .bg{fill:#ffffff}
+    .ink{fill:#1f2937}.mute{fill:#4b5563}
+    .h{font-size:15px;font-weight:700}.b{font-size:13px}.s{font-size:11.5px}.n{font-size:12px;font-weight:700;fill:#ffffff}
+    .app{fill:#eff6ff;stroke:#2563eb}.ai{fill:#f5f3ff;stroke:#7c3aed}
+    .data{fill:#ecfdf5;stroke:#059669}.obs{fill:#fffbeb;stroke:#d97706}
+    .cli{fill:#f9fafb;stroke:#6b7280}.bad{fill:#fef2f2;stroke:#dc2626}
+    .dot-app{fill:#2563eb}.dot-ai{fill:#7c3aed}.dot-data{fill:#059669}.dot-obs{fill:#d97706}.dot-cli{fill:#6b7280}.dot-bad{fill:#dc2626}
+    .ln{stroke:#6b7280;stroke-width:1.6;fill:none}.dash{stroke-dasharray:5 4}.life{stroke:#9ca3af;stroke-width:1.2;stroke-dasharray:3 4}
+    .ah{fill:#6b7280}
+    rect{stroke-width:1.5}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0b1020}.ink{fill:#e5e7eb}.mute{fill:#9ca3af}
+      .app{fill:#0f1e3d}.ai{fill:#1e1636}.data{fill:#0b2a22}.obs{fill:#2a1f08}.cli{fill:#111827}.bad{fill:#2a0f12}
+      .ln{stroke:#9ca3af}.ah{fill:#9ca3af}.life{stroke:#4b5563}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="560" stroke="none"/>
+  <text class="ink h" x="40" y="36" text-anchor="start">Evaluation: golden set → five systems → metrics → CI gate</text>
+  <text class="mute b" x="40" y="56" text-anchor="start">python -m evals.golden · reproducible: local models, rebuilt _test database, committed labels.</text>
+  <rect class="data" x="40" y="80" width="250" height="150" rx="10"/>
+  <text class="ink h" x="54" y="102" text-anchor="start">evals/golden/</text>
+  <text class="mute s" x="54" y="121" text-anchor="start">queries.jsonl — 44 rows</text>
+  <text class="mute s" x="54" y="137" text-anchor="start">exact 14 · paraphrase 15</text>
+  <text class="mute s" x="54" y="153" text-anchor="start">skill_gap 5 · level 5 · ood 5</text>
+  <text class="mute s" x="54" y="169" text-anchor="start">relevant: {slug: 0-3}</text>
+  <text class="mute s" x="54" y="185" text-anchor="start">queries_original.jsonl — 10</text>
+  <rect class="data" x="340" y="80" width="230" height="150" rx="10"/>
+  <text class="ink h" x="354" y="102" text-anchor="start">fresh _test DB</text>
+  <text class="mute s" x="354" y="121" text-anchor="start">drop + alembic upgrade</text>
+  <text class="mute s" x="354" y="137" text-anchor="start">ingest catalog</text>
+  <text class="mute s" x="354" y="153" text-anchor="start">(chunks + embeddings)</text>
+  <rect class="ai" x="620" y="80" width="260" height="150" rx="10"/>
+  <text class="ink h" x="634" y="102" text-anchor="start">5 systems × every query</text>
+  <text class="mute s" x="634" y="121" text-anchor="start">lexical</text>
+  <text class="mute s" x="634" y="137" text-anchor="start">vector</text>
+  <text class="mute s" x="634" y="153" text-anchor="start">hybrid + fusion</text>
+  <text class="mute s" x="634" y="169" text-anchor="start">hybrid + heuristic</text>
+  <text class="mute s" x="634" y="185" text-anchor="start">hybrid + cross_encoder</text>
+  <rect class="app" x="930" y="80" width="230" height="150" rx="10"/>
+  <text class="ink h" x="944" y="102" text-anchor="start">metrics</text>
+  <text class="mute s" x="944" y="121" text-anchor="start">Recall@3 / @5 · nDCG@3 / @5</text>
+  <text class="mute s" x="944" y="137" text-anchor="start">MRR · p50 ms</text>
+  <text class="mute s" x="944" y="153" text-anchor="start">OOD precision (score floor)</text>
+  <text class="mute s" x="944" y="169" text-anchor="start">false-abstain rate</text>
+  <text class="mute s" x="944" y="185" text-anchor="start">nDCG@5 by query type</text>
+  <path class="ln" d="M290,155 H336" marker-end="url(#a)"/>
+  <path class="ln" d="M570,155 H616" marker-end="url(#a)"/>
+  <path class="ln" d="M880,155 H926" marker-end="url(#a)"/>
+  <rect class="app" x="40" y="280" width="340" height="110" rx="10"/>
+  <text class="ink h" x="54" y="302" text-anchor="start">evals/results/latest.json</text>
+  <text class="mute s" x="54" y="321" text-anchor="start">per-system metrics + per-row ranking</text>
+  <text class="mute s" x="54" y="337" text-anchor="start">+ cross-encoder top scores (calibration)</text>
+  <rect class="obs" x="430" y="280" width="340" height="110" rx="10"/>
+  <text class="ink h" x="444" y="302" text-anchor="start">CI gate  --check</text>
+  <text class="mute s" x="444" y="321" text-anchor="start">thresholds.json floors = measured − 0.03</text>
+  <text class="mute s" x="444" y="337" text-anchor="start">exit 1 on regression · job summary table</text>
+  <rect class="ai" x="820" y="280" width="340" height="110" rx="10"/>
+  <text class="ink h" x="834" y="302" text-anchor="start">optional</text>
+  <text class="mute s" x="834" y="321" text-anchor="start">--judge  LLM-as-judge agreement (needs key)</text>
+  <text class="mute s" x="834" y="337" text-anchor="start">--langfuse  dataset + scores per run</text>
+  <path class="ln" d="M1045,230 V250 H210 V276" marker-end="url(#a)"/>
+  <path class="ln" d="M600,250 V276" marker-end="url(#a)"/>
+  <path class="ln" d="M990,250 V276" marker-end="url(#a)"/>
+  <rect class="cli" x="40" y="430" width="1120" height="70" rx="10"/>
+  <text class="ink h" x="54" y="452" text-anchor="start">Also in CI: persona replay (evals/runner.py --check)</text>
+  <text class="mute s" x="54" y="471" text-anchor="start">seeded behavioural personas through the full recommendation pipeline — relevance and diversity per persona, declared expectations must hold</text>
+  <rect class="data" x="40" y="521" width="14" height="14" rx="3"/>
+  <text class="mute s" x="60" y="532" text-anchor="start">inputs</text>
+  <rect class="ai" x="109.6" y="521" width="14" height="14" rx="3"/>
+  <text class="mute s" x="129.6" y="532" text-anchor="start">systems / optional</text>
+  <rect class="app" x="258.4" y="521" width="14" height="14" rx="3"/>
+  <text class="mute s" x="278.4" y="532" text-anchor="start">outputs</text>
+  <rect class="obs" x="334.59999999999997" y="521" width="14" height="14" rx="3"/>
+  <text class="mute s" x="354.59999999999997" y="532" text-anchor="start">gate</text>
+</svg>

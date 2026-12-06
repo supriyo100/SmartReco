@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">SmartReco — hybrid RAG with a cross-encoder re-ranker</title>
+  <desc id="d">Ingest writes products, a generated tsvector and 384-d chunk embeddings in one transaction. At query time full-text and vector search each return 30 candidates, RRF fuses them, the top 20 are filtered and re-ranked by a MiniLM cross-encoder, and the top k go to the caller.</desc>
+  <style>
+    .bg{fill:#ffffff}
+    .ink{fill:#1f2937}.mute{fill:#4b5563}
+    .h{font-size:15px;font-weight:700}.b{font-size:13px}.s{font-size:11.5px}.n{font-size:12px;font-weight:700;fill:#ffffff}
+    .app{fill:#eff6ff;stroke:#2563eb}.ai{fill:#f5f3ff;stroke:#7c3aed}
+    .data{fill:#ecfdf5;stroke:#059669}.obs{fill:#fffbeb;stroke:#d97706}
+    .cli{fill:#f9fafb;stroke:#6b7280}.bad{fill:#fef2f2;stroke:#dc2626}
+    .dot-app{fill:#2563eb}.dot-ai{fill:#7c3aed}.dot-data{fill:#059669}.dot-obs{fill:#d97706}.dot-cli{fill:#6b7280}.dot-bad{fill:#dc2626}
+    .ln{stroke:#6b7280;stroke-width:1.6;fill:none}.dash{stroke-dasharray:5 4}.life{stroke:#9ca3af;stroke-width:1.2;stroke-dasharray:3 4}
+    .ah{fill:#6b7280}
+    rect{stroke-width:1.5}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0b1020}.ink{fill:#e5e7eb}.mute{fill:#9ca3af}
+      .app{fill:#0f1e3d}.ai{fill:#1e1636}.data{fill:#0b2a22}.obs{fill:#2a1f08}.cli{fill:#111827}.bad{fill:#2a0f12}
+      .ln{stroke:#9ca3af}.ah{fill:#9ca3af}.life{stroke:#4b5563}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="600" stroke="none"/>
+  <text class="ink h" x="40" y="36" text-anchor="start">Hybrid RAG: full text + vectors → RRF → cross-encoder</text>
+  <text class="mute b" x="40" y="56" text-anchor="start">One store (Postgres 16 + pgvector). Local ONNX models via fastembed — no key, no GPU, deterministic in CI.</text>
+  <rect class="data" x="40" y="80" width="1120" height="130" rx="10" stroke-dasharray="6 4"/>
+  <text class="ink h" x="54" y="102" text-anchor="start">Ingest — app/rag/ingest.py (idempotent, keyed on slug + content hash)</text>
+  <rect class="data" x="60" y="120" width="240" height="74" rx="8"/>
+  <text class="ink h" x="74" y="142" text-anchor="start">course JSON</text>
+  <text class="mute s" x="74" y="161" text-anchor="start">data/synthetic (162)</text>
+  <text class="mute s" x="74" y="177" text-anchor="start">or data/data_1 (12)</text>
+  <path class="ln" d="M300,157 H338" marker-end="url(#a)"/>
+  <rect class="data" x="340" y="120" width="240" height="74" rx="8"/>
+  <text class="ink h" x="354" y="142" text-anchor="start">chunker</text>
+  <text class="mute s" x="354" y="161" text-anchor="start">overview · objectives</text>
+  <text class="mute s" x="354" y="177" text-anchor="start">module groups</text>
+  <path class="ln" d="M580,157 H618" marker-end="url(#a)"/>
+  <rect class="ai" x="620" y="120" width="240" height="74" rx="8"/>
+  <text class="ink h" x="634" y="142" text-anchor="start">bge-small-en-v1.5</text>
+  <text class="mute s" x="634" y="161" text-anchor="start">384-d, ONNX, CPU</text>
+  <text class="mute s" x="634" y="177" text-anchor="start">process memo cache</text>
+  <path class="ln" d="M860,157 H898" marker-end="url(#a)"/>
+  <rect class="data" x="900" y="120" width="240" height="74" rx="8"/>
+  <text class="ink h" x="914" y="142" text-anchor="start">products + chunks</text>
+  <text class="mute s" x="914" y="161" text-anchor="start">search_tsv (generated, GIN)</text>
+  <text class="mute s" x="914" y="177" text-anchor="start">embedding vector(384), HNSW</text>
+  <text class="mute s" x="1150" y="205" text-anchor="end">same transaction: no outbox, no second store to drift</text>
+  <rect class="cli" x="40" y="236" width="160" height="70" rx="8"/>
+  <text class="ink h" x="54" y="258" text-anchor="start">query</text>
+  <text class="mute s" x="54" y="277" text-anchor="start">chat / search /</text>
+  <text class="mute s" x="54" y="293" text-anchor="start">recommendation</text>
+  <rect class="data" x="260" y="236" width="280" height="70" rx="8"/>
+  <text class="ink h" x="274" y="258" text-anchor="start">lexical — 30</text>
+  <text class="mute s" x="274" y="277" text-anchor="start">websearch-safe OR tsquery</text>
+  <text class="mute s" x="274" y="293" text-anchor="start">ts_rank_cd on search_tsv</text>
+  <rect class="data" x="260" y="326" width="280" height="70" rx="8"/>
+  <text class="ink h" x="274" y="348" text-anchor="start">vector — 30</text>
+  <text class="mute s" x="274" y="367" text-anchor="start">embed(query) → chunk cosine (&lt;=&gt;)</text>
+  <text class="mute s" x="274" y="383" text-anchor="start">best chunk per course</text>
+  <path class="ln" d="M200,262 H256" marker-end="url(#a)"/>
+  <path class="ln" d="M200,286 C230,286 230,360 256,360" marker-end="url(#a)"/>
+  <rect class="app" x="600" y="280" width="200" height="74" rx="8"/>
+  <text class="ink h" x="614" y="302" text-anchor="start">RRF  k = 60</text>
+  <text class="mute s" x="614" y="321" text-anchor="start">Σ 1 / (60 + rank)</text>
+  <text class="mute s" x="614" y="337" text-anchor="start">→ top 20 (RERANK_POOL)</text>
+  <path class="ln" d="M540,270 C570,270 570,305 596,305" marker-end="url(#a)"/>
+  <path class="ln" d="M540,360 C570,360 570,330 596,330" marker-end="url(#a)"/>
+  <rect class="ai" x="860" y="236" width="300" height="160" rx="8"/>
+  <text class="ink h" x="874" y="258" text-anchor="start">re-rank — RERANK_MODE</text>
+  <text class="mute s" x="874" y="277" text-anchor="start">cross_encoder  ms-marco-MiniLM-L-6-v2 (default)</text>
+  <text class="mute s" x="874" y="293" text-anchor="start">heuristic       lexical pair features (fallback)</text>
+  <text class="mute s" x="874" y="309" text-anchor="start">fusion          RRF order unchanged</text>
+  <text class="mute s" x="874" y="325" text-anchor="start">llm             one structured call (needs key)</text>
+  <text class="mute s" x="874" y="341" text-anchor="start"></text>
+  <text class="mute s" x="874" y="357" text-anchor="start">+ small profile/level bonus (tie-breaker)</text>
+  <path class="ln" d="M800,317 H856" marker-end="url(#a)"/>
+  <text class="mute s" x="830" y="420" text-anchor="middle">filters before re-rank: is_active, max_price, level</text>
+  <rect class="app" x="860" y="440" width="300" height="64" rx="8"/>
+  <text class="ink h" x="874" y="462" text-anchor="start">top k  →  SearchResult</text>
+  <text class="mute s" x="874" y="481" text-anchor="start">products · scores · mode_used · path</text>
+  <text class="mute s" x="874" y="497" text-anchor="start">timings: lexical / vector / rerank ms</text>
+  <path class="ln" d="M1010,396 V436" marker-end="url(#a)"/>
+  <rect class="bad" x="40" y="440" width="760" height="64" rx="8"/>
+  <text class="ink h" x="54" y="462" text-anchor="start">Degradation is ordered and visible</text>
+  <text class="mute s" x="54" y="481" text-anchor="start">embedding fails → lexical only · cross-encoder can't load → heuristic · llm has no key → cross_encoder · nothing found → popular (labelled)</text>
+  <text class="ink s" x="40" y="540" text-anchor="start">Measured (evals/golden, 39 in-domain queries, synthetic catalog): nDCG@5  lexical 0.686 · vector 0.809 · fusion 0.755 · heuristic 0.736 · cross-encoder 0.790</text>
+  <rect class="data" x="40" y="565" width="14" height="14" rx="3"/>
+  <text class="mute s" x="60" y="576" text-anchor="start">data / retrieval</text>
+  <rect class="ai" x="175.6" y="565" width="14" height="14" rx="3"/>
+  <text class="mute s" x="195.6" y="576" text-anchor="start">model</text>
+  <rect class="app" x="238.6" y="565" width="14" height="14" rx="3"/>
+  <text class="mute s" x="258.6" y="576" text-anchor="start">fusion / result</text>
+  <rect class="bad" x="367.6" y="565" width="14" height="14" rx="3"/>
+  <text class="mute s" x="387.6" y="576" text-anchor="start">fallbacks</text>
+</svg>

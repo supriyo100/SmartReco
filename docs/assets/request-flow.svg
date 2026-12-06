@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">SmartReco — how one chat turn flows</title>
+  <desc id="d">A sequence diagram of one chat message: the browser posts with cookies and a CSRF token; middleware resolves identity; Depends runs CSRF, rate limit and a pooled DB session; the harness screens input and checks budget; hybrid retrieval and the cross-encoder pick courses; the agent loop calls the model through the provider chain; grounding filters the answer; spans go to Jaeger and the LLM generation to Langfuse.</desc>
+  <style>
+    .bg{fill:#ffffff}
+    .ink{fill:#1f2937}.mute{fill:#4b5563}
+    .h{font-size:15px;font-weight:700}.b{font-size:13px}.s{font-size:11.5px}.n{font-size:12px;font-weight:700;fill:#ffffff}
+    .app{fill:#eff6ff;stroke:#2563eb}.ai{fill:#f5f3ff;stroke:#7c3aed}
+    .data{fill:#ecfdf5;stroke:#059669}.obs{fill:#fffbeb;stroke:#d97706}
+    .cli{fill:#f9fafb;stroke:#6b7280}.bad{fill:#fef2f2;stroke:#dc2626}
+    .dot-app{fill:#2563eb}.dot-ai{fill:#7c3aed}.dot-data{fill:#059669}.dot-obs{fill:#d97706}.dot-cli{fill:#6b7280}.dot-bad{fill:#dc2626}
+    .ln{stroke:#6b7280;stroke-width:1.6;fill:none}.dash{stroke-dasharray:5 4}.life{stroke:#9ca3af;stroke-width:1.2;stroke-dasharray:3 4}
+    .ah{fill:#6b7280}
+    rect{stroke-width:1.5}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0b1020}.ink{fill:#e5e7eb}.mute{fill:#9ca3af}
+      .app{fill:#0f1e3d}.ai{fill:#1e1636}.data{fill:#0b2a22}.obs{fill:#2a1f08}.cli{fill:#111827}.bad{fill:#2a0f12}
+      .ln{stroke:#9ca3af}.ah{fill:#9ca3af}.life{stroke:#4b5563}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="760" stroke="none"/>
+  <text class="ink" font-size="20" x="40" y="36" text-anchor="start" font-weight="700">How one chat turn flows</text>
+  <text class="mute b" x="40" y="56" text-anchor="start">POST /chat — every numbered step is a span in the same trace</text>
+  <rect class="cli" x="30" y="76" width="160" height="40" rx="10"/>
+  <text class="ink h" x="110.0" y="98" text-anchor="middle">Browser</text>
+  <path class="life" d="M110,116 V730"/>
+  <rect class="app" x="220" y="76" width="160" height="40" rx="10"/>
+  <text class="ink h" x="300.0" y="98" text-anchor="middle">FastAPI edge</text>
+  <path class="life" d="M300,116 V730"/>
+  <rect class="ai" x="440" y="76" width="160" height="40" rx="10"/>
+  <text class="ink h" x="520.0" y="98" text-anchor="middle">Harness + agent</text>
+  <path class="life" d="M520,116 V730"/>
+  <rect class="data" x="660" y="76" width="160" height="40" rx="10"/>
+  <text class="ink h" x="740.0" y="98" text-anchor="middle">RAG (Postgres)</text>
+  <path class="life" d="M740,116 V730"/>
+  <rect class="ai" x="850" y="76" width="160" height="40" rx="10"/>
+  <text class="ink h" x="930.0" y="98" text-anchor="middle">LLM providers</text>
+  <path class="life" d="M930,116 V730"/>
+  <rect class="obs" x="1020" y="76" width="160" height="40" rx="10"/>
+  <text class="ink h" x="1100.0" y="98" text-anchor="middle">Telemetry</text>
+  <path class="life" d="M1100,116 V730"/>
+  <path class="ln" d="M110,150 H296" marker-end="url(#a)"/>
+  <circle class="dot-app" cx="126" cy="136" r="10"/>
+  <text class="n" x="126" y="140" text-anchor="middle">1</text>
+  <text class="ink s" x="142" y="144" text-anchor="start">POST /chat  · cookies (access JWT) + X-CSRF-Token</text>
+  <path class="ln" d="M300,178 h40 v12 h-36" marker-end="url(#a)"/>
+  <circle class="dot-app" cx="282" cy="184" r="10"/>
+  <text class="n" x="282" y="188" text-anchor="middle">2</text>
+  <text class="ink s" x="352" y="178" text-anchor="start">identity_middleware: decode JWT (no DB) · rotate refresh if access expired</text>
+  <path class="ln" d="M300,212 h40 v12 h-36" marker-end="url(#a)"/>
+  <circle class="dot-app" cx="282" cy="218" r="10"/>
+  <text class="n" x="282" y="222" text-anchor="middle">3</text>
+  <text class="ink s" x="352" y="212" text-anchor="start">Depends: verify_csrf → rate_limit('chat', 20/60s, Redis) → get_db (pooled)</text>
+  <path class="ln" d="M300,252 H516" marker-end="url(#a)"/>
+  <circle class="dot-ai" cx="316" cy="238" r="10"/>
+  <text class="n" x="316" y="242" text-anchor="middle">4</text>
+  <text class="ink s" x="332" y="246" text-anchor="start">answer(user, msg, role)</text>
+  <path class="ln" d="M520,280 h40 v12 h-36" marker-end="url(#a)"/>
+  <circle class="dot-ai" cx="502" cy="286" r="10"/>
+  <text class="n" x="502" y="290" text-anchor="middle">5</text>
+  <text class="ink s" x="572" y="280" text-anchor="start">screen_input (length, injection) · budget check (Redis, 50k tokens/day)</text>
+  <path class="ln" d="M520,320 H736" marker-end="url(#a)"/>
+  <circle class="dot-data" cx="536" cy="306" r="10"/>
+  <text class="n" x="536" y="310" text-anchor="middle">6</text>
+  <text class="ink s" x="552" y="314" text-anchor="start">retrieve: tsvector + pgvector → RRF(k=60) → top 20</text>
+  <path class="ln" d="M740,348 h40 v12 h-36" marker-end="url(#a)"/>
+  <circle class="dot-data" cx="722" cy="354" r="10"/>
+  <text class="n" x="722" y="358" text-anchor="middle">7</text>
+  <text class="ink s" x="792" y="348" text-anchor="start">cross-encoder MiniLM re-rank → top k (id-grounded rows)</text>
+  <path class="ln" d="M740,388 H524" marker-end="url(#a)"/>
+  <circle class="dot-data" cx="536" cy="374" r="10"/>
+  <text class="n" x="536" y="378" text-anchor="middle">8</text>
+  <text class="ink s" x="552" y="382" text-anchor="start">courses + scores + path</text>
+  <path class="ln" d="M520,422 H926" marker-end="url(#a)"/>
+  <circle class="dot-ai" cx="536" cy="408" r="10"/>
+  <text class="n" x="536" y="412" text-anchor="middle">9</text>
+  <text class="ink s" x="552" y="416" text-anchor="start">agent loop: think → tool call → observe (≤ call limits)</text>
+  <path class="ln" d="M930,450 h40 v12 h-36" marker-end="url(#a)"/>
+  <circle class="dot-ai" cx="912" cy="456" r="10"/>
+  <text class="n" x="912" y="460" text-anchor="middle">10</text>
+  <text class="ink s" x="982" y="450" text-anchor="start">primary → local (Ollama) · timeout</text>
+  <path class="ln" d="M930,490 H524" marker-end="url(#a)"/>
+  <circle class="dot-ai" cx="536" cy="476" r="10"/>
+  <text class="n" x="536" y="480" text-anchor="middle">11</text>
+  <text class="ink s" x="552" y="484" text-anchor="start">reply + usage</text>
+  <path class="ln" d="M520,518 h40 v12 h-36" marker-end="url(#a)"/>
+  <circle class="dot-ai" cx="502" cy="524" r="10"/>
+  <text class="n" x="502" y="528" text-anchor="middle">12</text>
+  <text class="ink s" x="572" y="518" text-anchor="start">OutputGrounding: drop course names not retrieved · charge budget</text>
+  <path class="ln" d="M520,558 H304" marker-end="url(#a)"/>
+  <circle class="dot-ai" cx="316" cy="544" r="10"/>
+  <text class="n" x="316" y="548" text-anchor="middle">13</text>
+  <text class="ink s" x="332" y="552" text-anchor="start">answer + cited course ids</text>
+  <path class="ln" d="M300,592 H114" marker-end="url(#a)"/>
+  <circle class="dot-app" cx="126" cy="578" r="10"/>
+  <text class="n" x="126" y="582" text-anchor="middle">14</text>
+  <text class="ink s" x="142" y="586" text-anchor="start">200 · rendered message with course cards</text>
+  <path class="ln dash" d="M520,630 H1096" marker-end="url(#a)"/>
+  <text class="mute s" x="560" y="622" text-anchor="start">spans: HTTP, SQL, Redis, httpx → OTel collector → Jaeger</text>
+  <path class="ln dash" d="M930,666 H1096" marker-end="url(#a)"/>
+  <text class="mute s" x="940" y="658" text-anchor="start">llm generation → Langfuse</text>
+  <rect class="cli" x="40" y="711" width="14" height="14" rx="3"/>
+  <text class="mute s" x="60" y="722" text-anchor="start">client</text>
+  <rect class="app" x="109.6" y="711" width="14" height="14" rx="3"/>
+  <text class="mute s" x="129.6" y="722" text-anchor="start">web edge</text>
+  <rect class="ai" x="192.39999999999998" y="711" width="14" height="14" rx="3"/>
+  <text class="mute s" x="212.39999999999998" y="722" text-anchor="start">AI / harness</text>
+  <rect class="data" x="301.59999999999997" y="711" width="14" height="14" rx="3"/>
+  <text class="mute s" x="321.59999999999997" y="722" text-anchor="start">data</text>
+  <rect class="obs" x="357.99999999999994" y="711" width="14" height="14" rx="3"/>
+  <text class="mute s" x="377.99999999999994" y="722" text-anchor="start">observability</text>
+</svg>

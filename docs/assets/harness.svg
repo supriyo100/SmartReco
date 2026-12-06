@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" width="1200" height="700" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">SmartReco — the harness around the agent</title>
+  <desc id="d">The agent loop think, act, observe, repeat sits in the middle. Around it the harness boxes from the reference diagram, each labelled with the module that implements it.</desc>
+  <style>
+    .bg{fill:#ffffff}
+    .ink{fill:#1f2937}.mute{fill:#4b5563}
+    .h{font-size:15px;font-weight:700}.b{font-size:13px}.s{font-size:11.5px}.n{font-size:12px;font-weight:700;fill:#ffffff}
+    .app{fill:#eff6ff;stroke:#2563eb}.ai{fill:#f5f3ff;stroke:#7c3aed}
+    .data{fill:#ecfdf5;stroke:#059669}.obs{fill:#fffbeb;stroke:#d97706}
+    .cli{fill:#f9fafb;stroke:#6b7280}.bad{fill:#fef2f2;stroke:#dc2626}
+    .dot-app{fill:#2563eb}.dot-ai{fill:#7c3aed}.dot-data{fill:#059669}.dot-obs{fill:#d97706}.dot-cli{fill:#6b7280}.dot-bad{fill:#dc2626}
+    .ln{stroke:#6b7280;stroke-width:1.6;fill:none}.dash{stroke-dasharray:5 4}.life{stroke:#9ca3af;stroke-width:1.2;stroke-dasharray:3 4}
+    .ah{fill:#6b7280}
+    rect{stroke-width:1.5}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0b1020}.ink{fill:#e5e7eb}.mute{fill:#9ca3af}
+      .app{fill:#0f1e3d}.ai{fill:#1e1636}.data{fill:#0b2a22}.obs{fill:#2a1f08}.cli{fill:#111827}.bad{fill:#2a0f12}
+      .ln{stroke:#9ca3af}.ah{fill:#9ca3af}.life{stroke:#4b5563}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="700" stroke="none"/>
+  <text class="ink h" x="40" y="36" text-anchor="start">HARNESS around the AGENT — each box is a module you can open</text>
+  <text class="mute b" x="40" y="56" text-anchor="start">The chat agent is LangChain create_agent (a LangGraph state machine); the harness is its middleware stack + app/harness/.</text>
+  <rect class="app" x="40" y="76" width="1120" height="560" rx="14"/>
+  <text class="ink h" x="54" y="98" text-anchor="start">HARNESS</text>
+  <rect class="ai" x="60" y="112" width="252" height="100" rx="8"/>
+  <text class="ink h" x="74" y="134" text-anchor="start">Prompt Builder</text>
+  <text class="mute s" x="74" y="153" text-anchor="start">harness/prompts.py · templates/*.md</text>
+  <text class="mute s" x="74" y="169" text-anchor="start">name@version on every trace</text>
+  <rect class="ai" x="332" y="112" width="252" height="100" rx="8"/>
+  <text class="ink h" x="346" y="134" text-anchor="start">Tool Registry</text>
+  <text class="mute s" x="346" y="153" text-anchor="start">harness/tools.py typed_tool()</text>
+  <text class="mute s" x="346" y="169" text-anchor="start">chat/tools.py: 4 tools</text>
+  <rect class="ai" x="604" y="112" width="252" height="100" rx="8"/>
+  <text class="ink h" x="618" y="134" text-anchor="start">Pydantic Validation</text>
+  <text class="mute s" x="618" y="153" text-anchor="start">tool args + LLM JSON output</text>
+  <text class="mute s" x="618" y="169" text-anchor="start">one repair turn, then fail</text>
+  <rect class="app" x="876" y="112" width="252" height="100" rx="8"/>
+  <text class="ink h" x="890" y="134" text-anchor="start">Authentication</text>
+  <text class="mute s" x="890" y="153" text-anchor="start">auth/: JWT Principal</text>
+  <text class="mute s" x="890" y="169" text-anchor="start">allowed_roles per tool</text>
+  <rect class="app" x="60" y="236" width="252" height="100" rx="8"/>
+  <text class="ink h" x="74" y="258" text-anchor="start">Memory &amp; RAG</text>
+  <text class="mute s" x="74" y="277" text-anchor="start">Postgres checkpointer (threads)</text>
+  <text class="mute s" x="74" y="293" text-anchor="start">app/rag hybrid + rerank</text>
+  <rect class="app" x="876" y="236" width="252" height="100" rx="8"/>
+  <text class="ink h" x="890" y="258" text-anchor="start">Timeout / Retry</text>
+  <text class="mute s" x="890" y="277" text-anchor="start">agent/retry.py · wait_for</text>
+  <text class="mute s" x="890" y="293" text-anchor="start">429/5xx backoff · breaker</text>
+  <rect class="app" x="60" y="360" width="252" height="100" rx="8"/>
+  <text class="ink h" x="74" y="382" text-anchor="start">Token &amp; Cost Limits</text>
+  <text class="mute s" x="74" y="401" text-anchor="start">harness/budget.py (Redis)</text>
+  <text class="mute s" x="74" y="417" text-anchor="start">50k tokens/user/day · cost_usd</text>
+  <rect class="app" x="876" y="360" width="252" height="100" rx="8"/>
+  <text class="ink h" x="890" y="382" text-anchor="start">Logging &amp; Tracing</text>
+  <text class="mute s" x="890" y="401" text-anchor="start">observability.py: OTel + Langfuse</text>
+  <text class="mute s" x="890" y="417" text-anchor="start">llm_call_log · /metrics</text>
+  <rect class="app" x="60" y="484" width="252" height="100" rx="8"/>
+  <text class="ink h" x="74" y="506" text-anchor="start">Safety &amp; Guardrails</text>
+  <text class="mute s" x="74" y="525" text-anchor="start">guardrails.py: length, injection</text>
+  <text class="mute s" x="74" y="541" text-anchor="start">PII redaction · grounding</text>
+  <rect class="app" x="332" y="484" width="252" height="100" rx="8"/>
+  <text class="ink h" x="346" y="506" text-anchor="start">Human Approval</text>
+  <text class="mute s" x="346" y="525" text-anchor="start">HITL interrupt on profile update</text>
+  <text class="mute s" x="346" y="541" text-anchor="start">approvals/: outbound email queue</text>
+  <rect class="app" x="604" y="484" width="252" height="100" rx="8"/>
+  <text class="ink h" x="618" y="506" text-anchor="start">State Machine / Workflow</text>
+  <text class="mute s" x="618" y="525" text-anchor="start">chat: LangGraph agent graph</text>
+  <text class="mute s" x="618" y="541" text-anchor="start">recs: linear async pipeline</text>
+  <rect class="ai" x="876" y="484" width="252" height="100" rx="8"/>
+  <text class="ink h" x="890" y="506" text-anchor="start">Tool Execution</text>
+  <text class="mute s" x="890" y="525" text-anchor="start">ContextVar ToolContext (identity)</text>
+  <text class="mute s" x="890" y="541" text-anchor="start">ToolRetry · call limits</text>
+  <rect class="ai" x="360" y="240" width="480" height="220" rx="14"/>
+  <text class="ink h" x="600.0" y="262" text-anchor="middle">AGENT</text>
+  <rect class="cli" x="545" y="280" width="110" height="36" rx="18"/>
+  <text class="ink b" x="600" y="303" text-anchor="middle">think</text>
+  <rect class="cli" x="705" y="350" width="110" height="36" rx="18"/>
+  <text class="ink b" x="760" y="373" text-anchor="middle">act</text>
+  <rect class="cli" x="545" y="410" width="110" height="36" rx="18"/>
+  <text class="ink b" x="600" y="433" text-anchor="middle">observe</text>
+  <rect class="cli" x="385" y="350" width="110" height="36" rx="18"/>
+  <text class="ink b" x="440" y="373" text-anchor="middle">repeat</text>
+  <path class="ln" d="M655,300 C720,300 760,320 760,346" marker-end="url(#a)"/>
+  <path class="ln" d="M760,390 C760,420 700,430 659,430" marker-end="url(#a)"/>
+  <path class="ln" d="M545,430 C480,430 440,410 440,390" marker-end="url(#a)"/>
+  <path class="ln" d="M440,350 C440,320 480,300 541,300" marker-end="url(#a)"/>
+  <text class="mute s" x="600" y="372" text-anchor="middle">create_agent ReAct loop</text>
+  <text class="ink s" x="40" y="662" text-anchor="start">Middleware order: InputGuardrail → PII×4 → Budget → model/tool call limits → ToolRetry → HITL → offline reply → provider fallback → versioned system prompt → OutputGrounding</text>
+  <text class="mute s" x="40" y="684" text-anchor="start">Non-agent calls (recommendation copy, LLM rerank, judge) go through harness/llm.py complete(): same budget, prompt registry, schema repair, spans.</text>
+</svg>

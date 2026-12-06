@@ -69,7 +69,7 @@
 <p class="lede">A recommendation system that watches what a learner actually does, retrieves grounded
 candidates with hybrid search and a cross-encoder, and calls an LLM only when cheap deterministic
 code says behaviour has materially changed. Everything runs locally with one command.</p>
-<span class="status">Target design · implementation in progress on <code>dev</code></span>
+<span class="status">Implemented · branch <code>feat/enterprise-upgrade</code> · numbers from <code>make eval</code></span>
 
 <h2 id="why">Why this exists</h2>
 <p>SmartReco started as a hackathon submission. This design turns it into a reference implementation
@@ -97,6 +97,9 @@ tracing and LLM observability, and an evaluation gate that fails CI on a quality
 </table>
 
 <h2 id="flow">How a request flows</h2>
+<figure>
+  <img src="assets/request-flow.svg" alt="Sequence diagram of one chat turn through the web edge, harness, RAG, LLM providers and telemetry">
+</figure>
 <h3>Recommendations</h3>
 <ol>
   <li><code>tracker.js</code> batches behaviour events to <code>POST /api/events</code>, which returns 202 and enqueues them. A batch writer persists them.</li>
@@ -108,7 +111,7 @@ tracing and LLM observability, and an evaluation gate that fails CI on a quality
 <ol>
   <li><code>POST /chat</code> passes <code>get_current_user</code>, <code>rate_limit("chat", 20, 60)</code> and CSRF.</li>
   <li>The harness middleware runs in order: input guardrails, PII redaction, budget check, call limits.</li>
-  <li>The agent loop calls typed tools. <code>search_courses</code> uses the same hybrid search plus cross-encoder. Profile updates pause for human approval.</li>
+  <li>The agent loop calls typed tools. <code>search_catalog</code> uses the same hybrid search plus cross-encoder. Profile updates pause for human approval.</li>
   <li>Output grounding removes any course id that this turn did not retrieve. The trace lands in Jaeger and Langfuse.</li>
 </ol>
 
@@ -137,6 +140,9 @@ async def catalog(db: AsyncSession = Depends(get_db)): ...</code></pre>
 </ul>
 
 <h2 id="auth">Auth &amp; sessions</h2>
+<figure>
+  <img src="assets/auth-flow.svg" alt="Login, request verification, refresh rotation with reuse detection and logout">
+</figure>
 <table>
   <tr><th>Piece</th><th>Design</th></tr>
   <tr><td>Access token</td><td>JWT (HS256), 15 min. Claims: <code>sub</code>, <code>role</code>, <code>jti</code>, <code>exp</code>. Decoding it needs no DB lookup.</td></tr>
@@ -148,13 +154,16 @@ async def catalog(db: AsyncSession = Depends(get_db)): ...</code></pre>
 </table>
 
 <h2 id="rag">Hybrid RAG with a cross-encoder</h2>
-<pre><code>query ─┬─ lexical  tsvector · websearch_to_tsquery   → top 30 ─┐
+<figure>
+  <img src="assets/rag-pipeline.svg" alt="Ingest and query paths of the hybrid RAG pipeline">
+</figure>
+<pre><code>query ─┬─ lexical  tsvector · sanitised OR to_tsquery → top 30 ─┐
        └─ vector   pgvector cosine over chunk vectors  → top 30 ─┴─ RRF (k=60) → top 20
             → cross-encoder (ms-marco-MiniLM-L-6-v2, ONNX, CPU) → top k
             → grounding: ids ⊆ catalog → context builder</code></pre>
 <p><strong>Why two stages.</strong> Fusion merges two rankings without ever reading the query and the
 document together, so it is good for recall. A cross-encoder scores each (query, document) pair
-jointly, so it is good for precision, and it is cheap on 20 candidates. Embeddings
+jointly, so it is good for precision. On a CPU it adds about 0.5 s for 20 candidates, which is the price of the quality gain. Embeddings
 (<code>bge-small-en-v1.5</code>, 384-d) and the cross-encoder both run locally through fastembed:
 no GPU, no torch and no API key, so CI is deterministic.</p>
 <p><code>RERANK_MODE</code> is one of <code>fusion</code>, <code>heuristic</code>, <code>cross_encoder</code> (the default) or <code>llm</code>. If the
@@ -164,21 +173,9 @@ model files are missing, <code>cross_encoder</code> falls back to <code>heuristi
 <p>The model reasons. The <em>harness</em> decides what it is allowed to do, how long it may take, what
 it costs and whether a human must sign off. It is built from the chat agent's middleware stack, not
 a hand-written loop.</p>
-<pre><code>+--------------------------------------+
-|              HARNESS                 |      prompts.py · tools.py · budget.py
-|  Prompt Builder · Tool Registry      |      guardrails.py · llm.py · approvals
-|  Pydantic Validation · Auth          |
-|  Memory & RAG · Timeout / Retry      |
-|  Token & Cost Limits · Tracing       |
-|  Guardrails · Human Approval         |
-|  State Machine · Tool Execution      |
-+------------------+-------------------+
-                   v
-        +----------------------+
-        |        AGENT         |   create_agent (LangGraph)
-        | think → call tool →  |   bounded by call limits
-        | observe → repeat     |   and the token budget
-        +----------------------+</code></pre>
+<figure>
+  <img src="assets/harness.svg" alt="The harness boxes around the agent loop, each labelled with its module">
+</figure>
 <table>
   <tr><th>Harness concern</th><th>Where it lives</th><th>What it does</th></tr>
   <tr><td>Prompt builder</td><td><code>harness/prompts.py</code></td><td>Versioned templates (<code>name@v1</code>). The version is stamped on every trace.</td></tr>
@@ -195,17 +192,33 @@ a hand-written loop.</p>
 </table>
 
 <h2 id="obs">Observability</h2>
+<figure>
+  <img src="assets/observability.svg" alt="App spans to the OTel collector and Jaeger; LLM spans to Langfuse; Prometheus metrics">
+</figure>
 <ul>
   <li><strong>OpenTelemetry</strong> auto-instruments FastAPI, SQLAlchemy, httpx and Redis. Spans go OTLP → Collector → <strong>Jaeger</strong>. Log lines carry the trace id.</li>
   <li><strong>Langfuse v3</strong>, self-hosted, receives LLM generations with prompt version, tokens, cost, latency, user and session. Golden-set runs are recorded as dataset runs with scores.</li>
-  <li><strong>No duplicates:</strong> infra spans go only to Jaeger and LLM spans only to Langfuse, joined by one trace id.</li>
+  <li><strong>No duplicates:</strong> the Langfuse SDK shares the app's tracer provider with a <code>should_export_span</code> filter, so instrumentation spans stay in Jaeger and Langfuse gets only LLM, agent and tool spans, all under one trace id.</li>
   <li><code>/metrics</code> exposes request latency, LLM tokens and cost, budget rejections and re-rank latency in Prometheus format.</li>
   <li>With no exporter configured, tracing is a no-op. Observability can never fail a request.</li>
 </ul>
 
 <h2 id="eval">Evaluation</h2>
+<figure>
+  <img src="assets/eval-pipeline.svg" alt="Golden set through five retrieval systems to metrics, results file, CI gate and Langfuse">
+</figure>
+<table>
+  <tr><th>system</th><th>recall@5</th><th>nDCG@5</th><th>MRR</th><th>OOD precision</th><th>p50 ms</th></tr>
+  <tr><td>lexical</td><td>0.600</td><td>0.686</td><td>0.808</td><td>0.400</td><td>2.7</td></tr>
+  <tr><td>vector</td><td>0.722</td><td><b>0.809</b></td><td><b>0.925</b></td><td>n/a</td><td>99</td></tr>
+  <tr><td>hybrid + fusion</td><td>0.691</td><td>0.755</td><td>0.856</td><td>n/a</td><td>60</td></tr>
+  <tr><td>hybrid + heuristic</td><td>0.645</td><td>0.736</td><td>0.837</td><td>n/a</td><td>62</td></tr>
+  <tr><td>hybrid + cross-encoder</td><td>0.718</td><td>0.790</td><td>0.899</td><td>1.000</td><td>622</td></tr>
+</table>
+<p><strong>The re-ranker beats fusion, as designed. Vector-only beats both</strong>, because the OR-tsquery adds noisy candidates for
+sentence-like queries. That finding is reported, not tuned away, and the next experiment is weighted RRF.</p>
 <ul>
-  <li>The <strong>golden set</strong> has about 40 queries over a 150-course synthetic catalog, with relevance graded 0–3. Tags: exact title, paraphrase, skill gap, level-constrained, out-of-domain.</li>
+  <li>The <strong>golden set</strong> has 44 queries over a 162-course synthetic catalog, with relevance graded 0–3. Tags: exact title, paraphrase, skill gap, level-constrained, out-of-domain.</li>
   <li><strong>Systems compared:</strong> lexical only, vector only, hybrid + fusion, hybrid + heuristic, hybrid + cross-encoder.</li>
   <li><strong>Metrics:</strong> Recall@3/@5, nDCG@3/@5, MRR, out-of-domain precision, p50 latency.</li>
   <li><strong>Gate:</strong> <code>make eval-check</code> exits non-zero when a metric falls below the floor in <code>thresholds.json</code>. The persona-replay evaluation from the hackathon also runs.</li>
@@ -237,8 +250,8 @@ documented, not applied:</p>
   <tr><td>One Postgres for rows, text and vectors</td><td>Product, chunks and embeddings commit in one transaction, so the outbox pattern needed for Chroma goes away.</td><td>A dedicated vector DB would scale further. Not needed at catalog scale.</td></tr>
   <tr><td>Recommendation pipeline is not LangGraph</td><td>It is linear, with no branching, cycles or pause. A framework adds indirection for nothing.</td><td>Two styles in one repo, deliberately, and each is explained.</td></tr>
   <tr><td>Local ONNX models</td><td>Free and deterministic, so CI needs no key.</td><td>Smaller models than a hosted embedding API.</td></tr>
-  <tr><td>Deterministic planner gates the LLM</td><td>Most behaviour changes don't warrant new recommendations.</td><td>Threshold tuning, covered by the ablation in the evaluation.</td></tr>
-  <tr><td>Synthetic catalog for evaluation</td><td>150 items let re-ranking differences show, and no third-party content is used.</td><td>Synthetic text is cleaner than real catalogs, as the README states.</td></tr>
+  <tr><td>Deterministic planner gates the LLM</td><td>Most behaviour changes don't warrant new recommendations.</td><td>Trigger thresholds need tuning; the persona replay checks them.</td></tr>
+  <tr><td>Synthetic catalog for evaluation</td><td>162 items let re-ranking differences show, and no third-party content is used.</td><td>Synthetic text is cleaner than real catalogs, as the README states.</td></tr>
   <tr><td>Observability in opt-in profiles</td><td>The core demo stays light.</td><td>Langfuse screenshots need the full profile.</td></tr>
 </table>
 

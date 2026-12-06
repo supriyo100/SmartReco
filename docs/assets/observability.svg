@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">SmartReco — observability</title>
+  <desc id="d">The app's OpenTelemetry SDK instruments FastAPI, SQLAlchemy, httpx and Redis and exports OTLP to a collector that forwards to Jaeger. The Langfuse SDK shares the tracer provider but only exports LLM, agent and tool spans. Prometheus metrics are served at /metrics and every log line carries the trace id.</desc>
+  <style>
+    .bg{fill:#ffffff}
+    .ink{fill:#1f2937}.mute{fill:#4b5563}
+    .h{font-size:15px;font-weight:700}.b{font-size:13px}.s{font-size:11.5px}.n{font-size:12px;font-weight:700;fill:#ffffff}
+    .app{fill:#eff6ff;stroke:#2563eb}.ai{fill:#f5f3ff;stroke:#7c3aed}
+    .data{fill:#ecfdf5;stroke:#059669}.obs{fill:#fffbeb;stroke:#d97706}
+    .cli{fill:#f9fafb;stroke:#6b7280}.bad{fill:#fef2f2;stroke:#dc2626}
+    .dot-app{fill:#2563eb}.dot-ai{fill:#7c3aed}.dot-data{fill:#059669}.dot-obs{fill:#d97706}.dot-cli{fill:#6b7280}.dot-bad{fill:#dc2626}
+    .ln{stroke:#6b7280;stroke-width:1.6;fill:none}.dash{stroke-dasharray:5 4}.life{stroke:#9ca3af;stroke-width:1.2;stroke-dasharray:3 4}
+    .ah{fill:#6b7280}
+    rect{stroke-width:1.5}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0b1020}.ink{fill:#e5e7eb}.mute{fill:#9ca3af}
+      .app{fill:#0f1e3d}.ai{fill:#1e1636}.data{fill:#0b2a22}.obs{fill:#2a1f08}.cli{fill:#111827}.bad{fill:#2a0f12}
+      .ln{stroke:#9ca3af}.ah{fill:#9ca3af}.life{stroke:#4b5563}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="560" stroke="none"/>
+  <text class="ink h" x="40" y="36" text-anchor="start">Observability: one trace id, two views</text>
+  <text class="mute b" x="40" y="56" text-anchor="start">app/observability.py — off by default; `make up-obs` adds Jaeger, `make up-full` adds Langfuse.</text>
+  <rect class="app" x="40" y="80" width="420" height="300" rx="10"/>
+  <text class="ink h" x="54" y="102" text-anchor="start">app process</text>
+  <text class="mute s" x="54" y="121" text-anchor="start">TracerProvider (service.name=smartreco)</text>
+  <text class="mute s" x="54" y="137" text-anchor="start">auto-instrumentation: FastAPI · SQLAlchemy · httpx · Redis</text>
+  <text class="mute s" x="54" y="153" text-anchor="start"></text>
+  <text class="mute s" x="54" y="169" text-anchor="start">manual spans: llm.{kind} (gen_ai.* attributes),</text>
+  <text class="mute s" x="54" y="185" text-anchor="start">agent + tool spans via Langfuse LangChain callback</text>
+  <text class="mute s" x="54" y="201" text-anchor="start"></text>
+  <text class="mute s" x="54" y="217" text-anchor="start">Prometheus: http_request_duration_seconds,</text>
+  <text class="mute s" x="54" y="233" text-anchor="start">llm_tokens_total, llm_cost_usd_total,</text>
+  <text class="mute s" x="54" y="249" text-anchor="start">budget_rejections_total, rerank_latency_seconds</text>
+  <text class="mute s" x="54" y="265" text-anchor="start"></text>
+  <text class="mute s" x="54" y="281" text-anchor="start">logs: %(trace_id)s injected by a LogRecordFactory</text>
+  <text class="mute s" x="54" y="297" text-anchor="start">no endpoint set → no exporter, zero overhead</text>
+  <rect class="obs" x="540" y="80" width="280" height="120" rx="10"/>
+  <text class="ink h" x="554" y="102" text-anchor="start">OTel collector</text>
+  <text class="mute s" x="554" y="121" text-anchor="start">OTLP/HTTP :4318</text>
+  <text class="mute s" x="554" y="137" text-anchor="start">memory_limiter → batch</text>
+  <text class="mute s" x="554" y="153" text-anchor="start">→ otlp/jaeger</text>
+  <rect class="obs" x="880" y="80" width="280" height="120" rx="10"/>
+  <text class="ink h" x="894" y="102" text-anchor="start">Jaeger  :16686</text>
+  <text class="mute s" x="894" y="121" text-anchor="start">infra spans: HTTP, SQL, Redis,</text>
+  <text class="mute s" x="894" y="137" text-anchor="start">outbound httpx, llm.* spans</text>
+  <text class="mute s" x="894" y="153" text-anchor="start">profile: obs</text>
+  <rect class="ai" x="540" y="240" width="620" height="140" rx="10"/>
+  <text class="ink h" x="554" y="262" text-anchor="start">Langfuse  :3000  (self-hosted, profile llmobs)</text>
+  <text class="mute s" x="554" y="281" text-anchor="start">same TracerProvider, should_export_span filter:</text>
+  <text class="mute s" x="554" y="297" text-anchor="start">  only non-instrumentation scopes → LLM generations, agent, tools</text>
+  <text class="mute s" x="554" y="313" text-anchor="start">generations: model, prompt name@version, tokens, cost, latency</text>
+  <text class="mute s" x="554" y="329" text-anchor="start">datasets + scores from evals/golden --langfuse</text>
+  <text class="mute s" x="554" y="345" text-anchor="start">web + worker + ClickHouse + MinIO (~4-6 GB RAM, opt-in)</text>
+  <path class="ln" d="M460,140 H536" marker-end="url(#a)"/>
+  <path class="ln" d="M820,140 H876" marker-end="url(#a)"/>
+  <path class="ln" d="M460,300 H536" marker-end="url(#a)"/>
+  <rect class="cli" x="40" y="420" width="420" height="70" rx="8"/>
+  <text class="ink h" x="54" y="442" text-anchor="start">GET /metrics</text>
+  <text class="mute s" x="54" y="461" text-anchor="start">Prometheus text format — scrape with anything</text>
+  <path class="ln" d="M250,380 V416" marker-end="url(#a)"/>
+  <rect class="cli" x="540" y="420" width="620" height="70" rx="8"/>
+  <text class="ink h" x="554" y="442" text-anchor="start">Same trace id in both UIs</text>
+  <text class="mute s" x="554" y="461" text-anchor="start">find the slow request in Jaeger, open its LLM generation in Langfuse</text>
+  <rect class="app" x="40" y="519" width="14" height="14" rx="3"/>
+  <text class="mute s" x="60" y="530" text-anchor="start">app</text>
+  <rect class="obs" x="89.8" y="519" width="14" height="14" rx="3"/>
+  <text class="mute s" x="109.8" y="530" text-anchor="start">OTel / Jaeger</text>
+  <rect class="ai" x="205.6" y="519" width="14" height="14" rx="3"/>
+  <text class="mute s" x="225.6" y="530" text-anchor="start">LLM tracing</text>
+</svg>
