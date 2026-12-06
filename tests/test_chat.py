@@ -9,11 +9,10 @@ import re
 import uuid
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
 from app.chat.agent import _enforce_grounding, _offline_reply
-from app.main import app
 from app.rag.search import or_tsquery as fts_query
+from tests._http import http_client
 
 # --- grounding ---------------------------------------------------------------
 
@@ -116,8 +115,7 @@ async def client():
     from app.db.session import async_session
 
     created: list[str] = []
-    async with AsyncClient(transport=ASGITransport(app=app),
-                           base_url="http://test") as c:
+    async with http_client() as c:
         c._created_emails = created          # noqa: SLF001
         yield c
 

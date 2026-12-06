@@ -9,11 +9,10 @@ import pathlib
 import uuid
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
-from app.main import app
 from app.profiles.resume import extract_text, sanitize_filename
 from app.profiles.routes import _split_skills
+from tests._http import http_client
 
 # --- pure helpers ------------------------------------------------------------
 
@@ -108,8 +107,7 @@ async def client():
     from app.db.session import async_session
 
     created: list[str] = []
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with http_client() as c:
         c._created_emails = created          # noqa: SLF001 — test-only handle
         yield c
 

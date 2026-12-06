@@ -2,11 +2,14 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from redis.exceptions import RedisError
 
 from app.admin.routes import router as admin_router
 from app.agent.mesh import check_models_at_startup
-from app.auth.deps import identity_middleware
+from app.auth.deps import identity_middleware, verify_csrf
+from app.auth.routes import api_router as auth_api_router
 from app.auth.routes import router as auth_router
 from app.catalog.routes import router as catalog_router
 from app.chat.routes import router as chat_router
@@ -15,7 +18,7 @@ from app.profiles.routes import router as profile_router
 from app.tracking.queue import writer_loop
 from app.tracking.routes import router as tracking_router
 from app.web.routes import router as web_router
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 
 logging.basicConfig(level=logging.INFO)
 
@@ -49,13 +52,27 @@ app.mount("/static", StaticFiles(directory="app/web/static"), name="static")
 # which /api/events already reads. Must be registered before the routers.
 app.middleware("http")(identity_middleware)
 
-app.include_router(auth_router)
-app.include_router(admin_router)     # every route behind require_admin (§1.1)
-app.include_router(web_router)
-app.include_router(profile_router)
+# Double-submit CSRF on every router a browser posts to with cookies. Not on
+# the token API (JSON credentials, no cookies) nor /api/events, which the
+# tracker sends with navigator.sendBeacon — it cannot set headers, and it only
+# appends the sender's own behaviour events.
+csrf = [Depends(verify_csrf)]
+app.include_router(auth_api_router)
+app.include_router(auth_router, dependencies=csrf)
+app.include_router(admin_router, dependencies=csrf)   # every route behind require_role("admin")
+app.include_router(web_router, dependencies=csrf)
+app.include_router(profile_router, dependencies=csrf)
 app.include_router(tracking_router)
-app.include_router(chat_router)
-app.include_router(catalog_router)   # last: owns "/" and "/course/{slug}"
+app.include_router(chat_router, dependencies=csrf)
+app.include_router(catalog_router, dependencies=csrf)  # last: owns "/" and "/course/{slug}"
+
+
+@app.exception_handler(RedisError)
+async def session_store_down(request: Request, exc: RedisError):
+    """Anything that reached here needed Redis to stay safe (issuing or
+    rotating credentials): fail closed, and say so."""
+    logging.getLogger("auth").error("session store unavailable: %s", exc)
+    return JSONResponse({"detail": "session store unavailable"}, status_code=503)
 
 
 @app.get("/healthz")

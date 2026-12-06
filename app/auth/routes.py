@@ -17,28 +17,47 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime
 
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.deps import optional_user, rate_limit
 from app.auth.security import (
-    COOKIE_NAME,
+    REFRESH_COOKIE,
     SID_COOKIE,
-    cookie_kwargs,
+    clear_auth_cookies,
     hash_password,
-    sign_session,
+    set_auth_cookies,
     verify_password,
 )
+from app.auth.tokens import (
+    InvalidToken,
+    Principal,
+    deny_access,
+    issue_tokens,
+    revoke_family,
+    revoke_refresh,
+    rotate,
+)
+from app.config import settings
 from app.db.models import Event, User, UserProfile
 from app.db.session import get_db, session_scope
 from app.profiles.ats import ROLES
 from app.web.templating import render
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 
 log = logging.getLogger("auth")
+# Browser forms (CSRF-checked where the router is included) ...
 router = APIRouter(prefix="/auth", tags=["auth"])
+# ... and the token API for non-browser clients: JSON in, tokens out, no cookies,
+# so no ambient credential for CSRF to abuse.
+api_router = APIRouter(prefix="/auth", tags=["auth"])
+
+_login_limit = rate_limit("login", 10, 60)
 
 
 async def _stitch_session_events(session_id: str, user_id: int) -> int:
@@ -58,10 +77,12 @@ async def _stitch_session_events(session_id: str, user_id: int) -> int:
         return res.rowcount or 0
 
 
-def _login_response(request: Request, user: User, to: str = "/") -> RedirectResponse:
+async def _login_response(request: Request, user: User, to: str = "/") -> RedirectResponse:
+    """A new refresh family per login. Raises RedisError when the session store
+    is down; main.py turns that into a 503 (fail closed)."""
+    access, refresh = await issue_tokens(user.id, user.role, email=user.email)
     resp = RedirectResponse(to, status_code=303)
-    resp.set_cookie(COOKIE_NAME, sign_session(user.id, user.role),
-                    **cookie_kwargs(request))
+    set_auth_cookies(resp, request, access, refresh)
     return resp
 
 
@@ -137,7 +158,7 @@ async def register(
 
     # Straight to the profile page: someone who just told us their target role
     # is exactly the person who will upload a resume if asked now.
-    return _login_response(request, user, to="/profile")
+    return await _login_response(request, user, to="/profile")
 
 
 async def _welcome_mail(user_id: int) -> None:
@@ -157,7 +178,7 @@ async def login_form(request: Request):
     return render(request, "auth/login.html")
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[Depends(_login_limit)])
 async def login(request: Request, email: str = Form(...), password: str = Form(...), db: AsyncSession = Depends(get_db)):
     email = email.strip().lower()
     user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
@@ -174,14 +195,57 @@ async def login(request: Request, email: str = Form(...), password: str = Form(.
 
     n = await _stitch_session_events(getattr(request.state, "session_id", ""), user.id)
     log.info("login user_id=%s stitched_events=%d", user.id, n)
-    return _login_response(request, user)
+    return await _login_response(request, user)
 
 
 @router.post("/logout")
-async def logout():
+async def logout(request: Request, principal: Principal | None = Depends(optional_user)):
+    """Immediate: the access token is denylisted for the rest of its life and
+    the refresh family is revoked, so neither cookie nor a copied token works."""
+    if principal is not None:
+        await deny_access(principal.jti, principal.exp - int(time.time()))
+        await revoke_family(principal.family)
+    if request.cookies.get(REFRESH_COOKIE):
+        await revoke_refresh(request.cookies[REFRESH_COOKIE])
     resp = RedirectResponse("/", status_code=303)
-    resp.delete_cookie(COOKIE_NAME, path="/")
+    clear_auth_cookies(resp)
     # Drop the tracking sid too, so a shared browser does not stitch the next
     # person's anonymous browsing onto this account at their next login.
     resp.delete_cookie(SID_COOKIE, path="/")
     return resp
+
+
+class TokenIn(BaseModel):
+    email: str
+    password: str
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str
+
+
+def _token_body(access: str, refresh: str) -> dict:
+    return {"access_token": access, "refresh_token": refresh, "token_type": "bearer",
+            "expires_in": settings.ACCESS_TTL_S}
+
+
+@api_router.post("/token", dependencies=[Depends(_login_limit)])
+async def token(body: TokenIn, db: AsyncSession = Depends(get_db)):
+    """Password grant for API clients: returns a Bearer access token and a
+    refresh token. Same single error for both wrong-email and wrong-password."""
+    user = (await db.execute(
+        select(User).where(User.email == body.email.strip().lower()))).scalar_one_or_none()
+    if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "incorrect email or password")
+    return _token_body(*await issue_tokens(user.id, user.role, email=user.email))
+
+
+@api_router.post("/refresh")
+async def refresh(body: RefreshIn):
+    """Rotate: the presented refresh token is spent, a new pair is returned.
+    Presenting a spent token revokes its whole family (reuse detection)."""
+    try:
+        access, refresh_new, _ = await rotate(body.refresh_token)
+    except InvalidToken as exc:
+        raise HTTPException(401, str(exc)) from exc
+    return _token_body(access, refresh_new)

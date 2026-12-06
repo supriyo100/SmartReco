@@ -1,23 +1,27 @@
-"""Password hashing and the signed session cookie (arch §1.1).
+"""Password hashing and the auth cookies.
 
-Deliberately small: bcrypt for passwords, an itsdangerous signed cookie for the
-session. There is no server-side session table because there is nothing in a
-session worth a table — the cookie carries user_id and role, and both are cheap
-to re-verify against the DB when a handler actually needs the row.
+bcrypt for passwords. Sessions are JWT access tokens plus rotating refresh
+tokens (app/auth/tokens.py), carried in three cookies:
+
+    access   httpOnly, SameSite=Lax, 15 min    the JWT
+    refresh  httpOnly, SameSite=Lax, 7 days    opaque, rotated on every use
+    csrf     readable, SameSite=Lax            double-submit token for forms/fetch
+
+API clients send `Authorization: Bearer <access>` instead and skip cookies and
+CSRF entirely.
 """
 from __future__ import annotations
 
 import bcrypt
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.config import settings
 
-COOKIE_NAME = "sr_session"
+ACCESS_COOKIE = "access"
+REFRESH_COOKIE = "refresh"
+CSRF_COOKIE = "csrf"
 SID_COOKIE = "sid"
-MAX_AGE_S = 60 * 60 * 24 * 14  # 14 days
+MAX_AGE_S = 60 * 60 * 24 * 14  # 14 days (anonymous sid)
 MAX_PW_BYTES = 72              # bcrypt's hard limit
-
-_serializer = URLSafeTimedSerializer(settings.SECRET_KEY, salt="sr-session")
 
 
 # bcrypt directly, not passlib: passlib 1.7.4 is unmaintained and its bcrypt
@@ -42,24 +46,7 @@ def verify_password(raw: str, hashed: str) -> bool:
         return False
 
 
-def sign_session(user_id: int, role: str) -> str:
-    return _serializer.dumps({"uid": user_id, "role": role})
-
-
-def read_session(token: str | None) -> dict | None:
-    """Return {'uid', 'role'} or None. Never raises — a bad cookie is anonymous."""
-    if not token:
-        return None
-    try:
-        data = _serializer.loads(token, max_age=MAX_AGE_S)
-    except (BadSignature, SignatureExpired):
-        return None
-    if not isinstance(data, dict) or "uid" not in data:
-        return None
-    return data
-
-
-def cookie_kwargs(request=None) -> dict:
+def cookie_kwargs(request=None, max_age: int = MAX_AGE_S) -> dict:
     """Shared cookie flags.
 
     `secure` is decided by the request scheme, not the env name. Keying it off
@@ -78,6 +65,16 @@ def cookie_kwargs(request=None) -> dict:
         "httponly": True,
         "samesite": "lax",
         "secure": secure,
-        "max_age": MAX_AGE_S,
+        "max_age": max_age,
         "path": "/",
     }
+
+
+def set_auth_cookies(response, request, access: str, refresh: str) -> None:
+    response.set_cookie(ACCESS_COOKIE, access, **cookie_kwargs(request, settings.ACCESS_TTL_S))
+    response.set_cookie(REFRESH_COOKIE, refresh, **cookie_kwargs(request, settings.REFRESH_TTL_S))
+
+
+def clear_auth_cookies(response) -> None:
+    response.delete_cookie(ACCESS_COOKIE, path="/")
+    response.delete_cookie(REFRESH_COOKIE, path="/")

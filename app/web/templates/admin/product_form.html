@@ -4,7 +4,7 @@
 <h1>{{ 'Edit product' if p else 'New product' }}</h1>
 
 <form method="post" class="stack"
-      action="{% if p %}/admin/products/{{ p.id }}/edit{% else %}/admin/products/new{% endif %}">
+      action="{% if p %}/admin/products/{{ p.id }}/edit{% else %}/admin/products/new{% endif %}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label>Title <input name="title" value="{{ p.title if p else '' }}" required></label>
   <label>Slug
     <input name="slug" value="{{ p.slug if p else '' }}" required pattern="[a-z0-9\-]+">

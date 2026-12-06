@@ -16,6 +16,12 @@
 (function () {
   "use strict";
 
+  // Double-submit CSRF: echo the readable `csrf` cookie on every POST.
+  function csrfToken() {
+    var m = document.cookie.match(/(?:^|;\s*)csrf=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
   var panel = document.getElementById("chat-panel");
   var openBtn = document.getElementById("chat-open");
   if (!panel || !openBtn) return;
@@ -396,7 +402,7 @@
       fetch("/api/chat/resume", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
         body: JSON.stringify({ conversation_id: conversationId, decision: decision })
       })
         .then(function (r) {
@@ -476,7 +482,7 @@
     fetch("/api/chat", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
       body: JSON.stringify({ message: text, conversation_id: conversationId })
     })
       .then(function (r) {
@@ -606,7 +612,8 @@
   if (resetBtn) {
     resetBtn.addEventListener("click", function () {
       if (busy) return;
-      fetch("/api/chat/reset", { method: "POST", credentials: "same-origin" })
+      fetch("/api/chat/reset", { method: "POST", credentials: "same-origin",
+                                 headers: { "X-CSRF-Token": csrfToken() } })
         .then(function () {
           conversationId = null;
           log.querySelectorAll(".msg").forEach(function (n) { n.remove(); });

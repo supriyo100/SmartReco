@@ -21,7 +21,7 @@
           {% endif %}
         </td></tr>
   </table>
-  <form method="post" action="/admin/settings/mesh-key" class="inline">
+  <form method="post" action="/admin/settings/mesh-key" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label for="mesh_api_key" class="sr-only">New Mesh API key</label>
     <input type="password" id="mesh_api_key" name="mesh_api_key"
            placeholder="rsk_..." autocomplete="off" required>
@@ -39,7 +39,7 @@
     dropdown. Verify the key above, then reload this page.</span>
   {% endif %}
   </p>
-  <form method="post" action="/admin/settings/models">
+  <form method="post" action="/admin/settings/models"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <table class="grid">
       <tr>
         <th><label for="model_fast">Fast (chat / structured calls)</label></th>
@@ -112,7 +112,7 @@
           {% endif %}
         </td></tr>
   </table>
-  <form method="post" action="/admin/settings/smtp">
+  <form method="post" action="/admin/settings/smtp"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <table class="grid">
       <tr>
         <th><label for="smtp_host">Host</label></th>

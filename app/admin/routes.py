@@ -1,6 +1,6 @@
 """Admin: product CRUD (re-indexed in the same transaction), ingest trigger, agent-run observability (arch §1.1).
 
-Every route here is behind `require_admin`, applied once as a router-level
+Every route here is behind `require_role("admin")`, applied once as a router-level
 dependency below.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.deps import require_admin
+from app.auth.deps import require_role
 from app.config import settings
 from app.db.models import (
     AgentRun,
@@ -28,7 +28,7 @@ from app.mail.sender import MAIL_DIR
 from app.web.templating import render
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 
-router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_role("admin"))])
 
 LEVELS = ("beginner", "intermediate", "advanced")
 

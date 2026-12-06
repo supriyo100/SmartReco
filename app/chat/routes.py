@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.deps import require_user
+from app.auth.deps import rate_limit, require_user
 from app.chat.agent import answer, get_or_create_conversation
 from app.db.models import ChatMessage, Conversation, Product, User
 from app.db.session import get_db
@@ -56,7 +56,7 @@ def _card(p: Product) -> dict:
             "price": float(p.price or 0.0), "rating": float(p.rating or 0.0)}
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(rate_limit("chat", 20, 60))])
 async def send(payload: ChatIn, request: Request,
                user: User = Depends(require_user), db: AsyncSession = Depends(get_db)):
     # The browser session id is the same one `events` carries, so a thread can

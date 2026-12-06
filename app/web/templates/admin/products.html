@@ -28,7 +28,7 @@
         <a href="/admin/products/{{ p.id }}/edit">Edit</a>
         {% if p.is_active %}
         <form method="post" action="/admin/products/{{ p.id }}/delete" class="inline"
-              onsubmit="return confirm('Deactivate {{ p.title }}? It stops being recommended but the row is kept.')">
+              onsubmit="return confirm('Deactivate {{ p.title }}? It stops being recommended but the row is kept.')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button type="submit" class="danger">Deactivate</button>
         </form>
         {% endif %}

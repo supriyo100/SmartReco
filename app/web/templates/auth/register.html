@@ -6,7 +6,7 @@
   <p class="lede">What you've already browsed carries over — your first
   recommendations will use it.</p>
 
-  <form method="post" action="/auth/register" class="stack">
+  <form method="post" action="/auth/register" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Email
       <input type="email" name="email" value="{{ email or '' }}" required autofocus
              autocomplete="email">

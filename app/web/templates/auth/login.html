@@ -3,7 +3,7 @@
 {% block content %}
 <section class="narrow">
   <h1>Log in</h1>
-  <form method="post" action="/auth/login" class="stack">
+  <form method="post" action="/auth/login" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Email
       <input type="email" name="email" value="{{ email or '' }}" required autofocus autocomplete="email">
     </label>

@@ -59,7 +59,7 @@
           <p class="notice warn">Your previous access expired
             {{ existing.access_expires_at.strftime('%d %b %Y') }}. Enroll again to renew it.</p>
         {% endif %}
-        <form method="post" action="/course/{{ p.slug }}/enroll" class="stack">
+        <form method="post" action="/course/{{ p.slug }}/enroll" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button type="submit" class="cta" data-cta="checkout" data-product-id="{{ p.id }}">
             {% if p.price %}Proceed to payment{% else %}Enroll for free{% endif %}
           </button>

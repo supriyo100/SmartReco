@@ -50,7 +50,7 @@ run on — especially before you've browsed enough for your behavior to speak fo
         Scored against <strong>{{ ats.target_role }}</strong> ·
         {{ ats.created_at.strftime('%d %b, %H:%M') }}
       </p>
-      <form method="post" action="/profile/ats" class="row tight gap-sm">
+      <form method="post" action="/profile/ats" class="row tight gap-sm"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <select name="target_role" aria-label="Target role">
           {% for r in roles %}
             <option value="{{ r }}" {{ 'selected' if r == ats.target_role }}>{{ r }}</option>
@@ -60,7 +60,7 @@ run on — especially before you've browsed enough for your behavior to speak fo
       </form>
       {# Emailing the report is opt-in per press, not automatic on every
          re-score — see the handler for why. #}
-      <form method="post" action="/profile/ats/email" class="inline">
+      <form method="post" action="/profile/ats/email" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="link">Email me this report</button>
       </form>
     </div>
@@ -117,7 +117,7 @@ run on — especially before you've browsed enough for your behavior to speak fo
 
 {# ---- the form -------------------------------------------------------- #}
 <h2>Your details</h2>
-<form method="post" action="/profile" class="stack" enctype="multipart/form-data">
+<form method="post" action="/profile" class="stack" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {# Marks this as the complete form, so clearing a box really does erase it.
      A partial POST without this leaves untouched fields alone. #}
   <input type="hidden" name="form" value="full">
@@ -258,7 +258,7 @@ run on — especially before you've browsed enough for your behavior to speak fo
 </form>
 
 {% if p and p.resume_filename %}
-  <form method="post" action="/profile/resume/delete" class="inline">
+  <form method="post" action="/profile/resume/delete" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" class="danger">Remove resume</button>
   </form>
 {% endif %}
@@ -267,7 +267,7 @@ run on — especially before you've browsed enough for your behavior to speak fo
 <h2>Email</h2>
 <p class="muted small">Every automated email links here — this is the one switch that governs
 them. Reports you ask for by pressing a button are still sent.</p>
-<form method="post" action="/profile/email-prefs" class="stack">
+<form method="post" action="/profile/email-prefs" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label class="check">
     <input type="checkbox" name="digest_opt_in" value="1" {{ 'checked' if digest_opt_in }}>
     <span>Send me the daily digest and occasional nudges</span>

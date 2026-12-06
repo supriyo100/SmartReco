@@ -85,5 +85,7 @@ def render(request, name: str, **ctx):
     ctx.setdefault("user_id", getattr(request.state, "user_id", None))
     ctx.setdefault("role", getattr(request.state, "role", None))
     ctx.setdefault("email", getattr(request.state, "email", None))
+    # Every POST form embeds this (double-submit CSRF, app/auth/deps.py).
+    ctx.setdefault("csrf_token", getattr(request.state, "csrf", ""))
     ctx.setdefault("nav", _nav_for(request.url.path))
     return templates.TemplateResponse(request, name, ctx)

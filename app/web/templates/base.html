@@ -68,7 +68,7 @@
           <span class="avatar">{{ (email or 'U')[0] }}</span>
           <span class="who-name muted">{{ email or 'Signed in' }}</span>
         </div>
-        <form class="inline" action="/auth/logout" method="post">
+        <form class="inline" action="/auth/logout" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button type="submit" class="link">Log out</button>
         </form>
       {% else %}
