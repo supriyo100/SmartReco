@@ -108,6 +108,9 @@ def main() -> None:
     p.add_argument("path", nargs="?", help="directory of course JSON files")
     p.add_argument("--catalog", default=None, help="synthetic | original")
     p.add_argument("--if-empty", action="store_true")
+    from app.db.session import use_psycopg_compatible_loop
+
+    use_psycopg_compatible_loop()
     asyncio.run(_main(p.parse_args()))
 
 

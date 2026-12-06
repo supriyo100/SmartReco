@@ -32,10 +32,16 @@ from sqlalchemy.pool import NullPool
 
 from app.config import settings
 
-# psycopg's async driver cannot run on Windows' default Proactor loop. Linux
-# (the container) is unaffected; this only makes local Windows dev and tests work.
-if sys.platform == "win32":  # pragma: no cover
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+def use_psycopg_compatible_loop() -> None:
+    """psycopg's async driver cannot run on Windows' default Proactor loop.
+    Linux (the container) is unaffected. CLIs call this before asyncio.run();
+    importing this module also applies it, for the app and the tests."""
+    if sys.platform == "win32":  # pragma: no cover
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+
+use_psycopg_compatible_loop()
 
 
 

@@ -2,6 +2,7 @@
 neural cross-encoder. These tests run the real local ONNX models (no key)."""
 import pathlib
 import shutil
+import sys
 
 import pytest
 
@@ -140,3 +141,28 @@ def test_passage_embeddings_are_memoised_per_process(monkeypatch):
     again = embed.embed_texts_sync(["beta", "alpha", "gamma"])
     assert seen == ["alpha", "beta", "gamma"]
     assert again == [first[1], first[0], [5.0, 5.0, 5.0]]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Proactor loop is Windows-only")
+def test_ingest_cli_runs_on_a_psycopg_compatible_loop(monkeypatch):
+    """`python -m app.rag.ingest` on Windows: psycopg async cannot use the
+    Proactor loop, so the selector policy must be in place before asyncio.run."""
+    import asyncio
+
+    import app.rag.ingest as ingest_mod
+
+    seen = {}
+
+    def fake_run(coro):
+        seen["policy"] = type(asyncio.get_event_loop_policy()).__name__
+        coro.close()
+
+    monkeypatch.setattr(asyncio, "set_event_loop_policy", asyncio.set_event_loop_policy)
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+    monkeypatch.setattr(ingest_mod.asyncio, "run", fake_run)
+    monkeypatch.setattr(sys, "argv", ["ingest", "--catalog", "synthetic"])
+    try:
+        ingest_mod.main()
+    finally:
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    assert seen["policy"] == "WindowsSelectorEventLoopPolicy"
