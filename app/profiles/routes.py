@@ -15,15 +15,15 @@ import logging
 import pathlib
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import require_user
 from app.catalog.enrollment import enrollment_status
 from app.chat.brief import refresh_background_brief
 from app.db.models import Enrollment, Product, ResumeAnalysis, User, UserProfile
-from app.db.session import async_session
+from app.db.session import get_db, session_scope
 from app.profiles.ats import ROLES, analyze, band
 from app.profiles.resume import (
     ALLOWED_SUFFIXES,
@@ -33,6 +33,7 @@ from app.profiles.resume import (
     sanitize_filename,
 )
 from app.web.templating import render
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
 log = logging.getLogger("profiles")
 router = APIRouter(prefix="/profile", tags=["profile"])
@@ -115,7 +116,7 @@ async def _render_profile(request, user, message="", error=""):
     """One place that assembles the profile page, so every handler that lands
     on it renders the same state — a save that forgot to reload the ATS row
     would show a stale score next to fresh answers."""
-    async with async_session() as s:
+    async with session_scope() as s:
         profile = (await s.execute(
             select(UserProfile).where(UserProfile.user_id == user.id)
         )).scalar_one_or_none()
@@ -160,110 +161,110 @@ async def save_profile(
     resume_text: str = Form(""),
     form: str = Form(""),
     resume: UploadFile | None = File(None),
+    db: AsyncSession = Depends(get_db),
 ):
     warning = ""
-    async with async_session() as s:
-        profile = await _get_or_create(s, user.id)
+    profile = await _get_or_create(db, user.id)
 
-        # The full edit form posts `form=full` (a hidden field), which means
-        # "these values are the complete truth" — so a cleared box erases the
-        # stored value, as the user expects. Any other submit is treated as
-        # partial and leaves unsent fields alone, so a targeted action can't
-        # silently wipe a bio the user never touched.
-        full_submit = form == "full"
+    # The full edit form posts `form=full` (a hidden field), which means
+    # "these values are the complete truth" — so a cleared box erases the
+    # stored value, as the user expects. Any other submit is treated as
+    # partial and leaves unsent fields alone, so a targeted action can't
+    # silently wipe a bio the user never touched.
+    full_submit = form == "full"
 
-        def keep(new: str, current: str, limit: int) -> str:
-            new = (new or "").strip()[:limit]
-            return new if (new or full_submit) else current
+    def keep(new: str, current: str, limit: int) -> str:
+        new = (new or "").strip()[:limit]
+        return new if (new or full_submit) else current
 
-        profile.full_name = keep(full_name, profile.full_name, 200)
-        profile.headline = keep(headline, profile.headline, 200)
-        profile.bio = keep(bio, profile.bio, 5000)
-        profile.goals = keep(goals, profile.goals, 2000)
-        profile.target_role = keep(target_role, profile.target_role, 120)
-        profile.current_role = keep(current_role, profile.current_role, 120)
-        profile.location = keep(location, profile.location, 120)
-        profile.phone = keep(phone, profile.phone, 40)
-        profile.linkedin_url = keep(linkedin_url, profile.linkedin_url, 300)
-        profile.github_url = keep(github_url, profile.github_url, 300)
-        profile.education = keep(education, profile.education, 300)
-        profile.preferred_mode = keep(preferred_mode, profile.preferred_mode, 40)
-        parsed_skills = _split_skills(skills)
-        if parsed_skills or full_submit:
-            profile.skills = parsed_skills
+    profile.full_name = keep(full_name, profile.full_name, 200)
+    profile.headline = keep(headline, profile.headline, 200)
+    profile.bio = keep(bio, profile.bio, 5000)
+    profile.goals = keep(goals, profile.goals, 2000)
+    profile.target_role = keep(target_role, profile.target_role, 120)
+    profile.current_role = keep(current_role, profile.current_role, 120)
+    profile.location = keep(location, profile.location, 120)
+    profile.phone = keep(phone, profile.phone, 40)
+    profile.linkedin_url = keep(linkedin_url, profile.linkedin_url, 300)
+    profile.github_url = keep(github_url, profile.github_url, 300)
+    profile.education = keep(education, profile.education, 300)
+    profile.preferred_mode = keep(preferred_mode, profile.preferred_mode, 40)
+    parsed_skills = _split_skills(skills)
+    if parsed_skills or full_submit:
+        profile.skills = parsed_skills
 
-        # Budget and hours follow the same "blank means not stated, never
-        # zero" rule as experience_years: a silent 0 budget would filter the
-        # entire paid catalog out of every recommendation.
-        raw_budget = (budget_max or "").strip().replace(",", "")
-        if raw_budget:
-            try:
-                value = float(raw_budget)
-                if 0 <= value <= 10_000_000:
-                    profile.budget_max = value
-            except ValueError:
-                pass
-        elif full_submit:
-            profile.budget_max = None
+    # Budget and hours follow the same "blank means not stated, never
+    # zero" rule as experience_years: a silent 0 budget would filter the
+    # entire paid catalog out of every recommendation.
+    raw_budget = (budget_max or "").strip().replace(",", "")
+    if raw_budget:
+        try:
+            value = float(raw_budget)
+            if 0 <= value <= 10_000_000:
+                profile.budget_max = value
+        except ValueError:
+            pass
+    elif full_submit:
+        profile.budget_max = None
 
-        raw_hours = (weekly_hours or "").strip()
-        if raw_hours.isdigit() and 0 <= int(raw_hours) <= 168:
-            profile.weekly_hours = int(raw_hours)
-        elif not raw_hours and full_submit:
-            profile.weekly_hours = None
+    raw_hours = (weekly_hours or "").strip()
+    if raw_hours.isdigit() and 0 <= int(raw_hours) <= 168:
+        profile.weekly_hours = int(raw_hours)
+    elif not raw_hours and full_submit:
+        profile.weekly_hours = None
 
-        # A blank box means "not stated", not zero. Anything unparseable is
-        # dropped rather than coerced — a silent 0 would read as "no experience".
-        years = (experience_years or "").strip()
-        if years.isdigit() and 0 <= int(years) <= 60:
-            profile.experience_years = int(years)
-        elif not years and full_submit:
-            profile.experience_years = None
+    # A blank box means "not stated", not zero. Anything unparseable is
+    # dropped rather than coerced — a silent 0 would read as "no experience".
+    years = (experience_years or "").strip()
+    if years.isdigit() and 0 <= int(years) <= 60:
+        profile.experience_years = int(years)
+    elif not years and full_submit:
+        profile.experience_years = None
 
-        # Pasted text is authoritative when present: the user can always correct
-        # a bad extraction by typing over it, and losing that edit on the next
-        # save would make the paste box useless.
-        pasted = (resume_text or "").strip()
-        if pasted or (full_submit and not (resume is not None and resume.filename)):
-            profile.resume_text = pasted[:20_000]
+    # Pasted text is authoritative when present: the user can always correct
+    # a bad extraction by typing over it, and losing that edit on the next
+    # save would make the paste box useless.
+    pasted = (resume_text or "").strip()
+    if pasted or (full_submit and not (resume is not None and resume.filename)):
+        profile.resume_text = pasted[:20_000]
 
-        if resume is not None and resume.filename:
-            suffix = safe_suffix(resume.filename)
-            raw = await resume.read()
-            if len(raw) > MAX_UPLOAD_BYTES:
-                warning = (f"{resume.filename} is larger than "
-                           f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MB — not saved.")
-            elif suffix not in ALLOWED_SUFFIXES:
-                warning = (f"{suffix or 'that file type'} is not accepted "
-                           f"(.txt, .md, .pdf, .docx).")
-            else:
-                RESUME_DIR.mkdir(parents=True, exist_ok=True)
-                # Name the file by user id, not by the uploaded name: it makes
-                # collisions impossible and re-uploads overwrite cleanly.
-                stored = RESUME_DIR / f"user_{user.id}{suffix}"
-                stored.write_bytes(raw)
-                profile.resume_filename = sanitize_filename(resume.filename)
-                profile.resume_path = str(stored).replace("\\", "/")
-                profile.resume_uploaded_at = datetime.utcnow()
-                text, warning = extract_text(raw, resume.filename)
-                if text and not pasted:
-                    profile.resume_text = text
+    if resume is not None and resume.filename:
+        suffix = safe_suffix(resume.filename)
+        raw = await resume.read()
+        if len(raw) > MAX_UPLOAD_BYTES:
+            warning = (f"{resume.filename} is larger than "
+                       f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MB — not saved.")
+        elif suffix not in ALLOWED_SUFFIXES:
+            warning = (f"{suffix or 'that file type'} is not accepted "
+                       f"(.txt, .md, .pdf, .docx).")
+        else:
+            RESUME_DIR.mkdir(parents=True, exist_ok=True)
+            # Name the file by user id, not by the uploaded name: it makes
+            # collisions impossible and re-uploads overwrite cleanly.
+            stored = RESUME_DIR / f"user_{user.id}{suffix}"
+            stored.write_bytes(raw)
+            profile.resume_filename = sanitize_filename(resume.filename)
+            profile.resume_path = str(stored).replace("\\", "/")
+            profile.resume_uploaded_at = datetime.utcnow()
+            text, warning = extract_text(raw, resume.filename)
+            if text and not pasted:
+                profile.resume_text = text
 
-        # The ATS run is what the user came for, so it happens on save rather
-        # than behind a second button they might never press. It is pure
-        # Python (no model call), so doing it inline costs microseconds — the
-        # efficiency argument in §5.1 is about LLM calls, and this is not one.
-        resume_now = (profile.resume_text or "").strip()
-        role_now = profile.target_role or ""
-        if resume_now:
-            await _store_analysis(s, user.id, resume_now, role_now)
+    # The ATS run is what the user came for, so it happens on save rather
+    # than behind a second button they might never press. It is pure
+    # Python (no model call), so doing it inline costs microseconds — the
+    # efficiency argument in §5.1 is about LLM calls, and this is not one.
+    resume_now = (profile.resume_text or "").strip()
+    role_now = profile.target_role or ""
+    if resume_now:
+        await _store_analysis(db, user.id, resume_now, role_now)
 
-        # Re-render the chat prompt brief now, at write-time, so the next
-        # chat turn reads a stored block instead of falling back to a live
-        # render — see app/chat/brief.py / docs/history/plan.md §1-5.
-        await refresh_background_brief(s, user.id)
+    # Re-render the chat prompt brief now, at write-time, so the next
+    # chat turn reads a stored block instead of falling back to a live
+    # render — see app/chat/brief.py / docs/history/plan.md §1-5.
+    await refresh_background_brief(db, user.id)
 
-        await s.commit()
+    await db.commit()
 
     # Someone who just stated a target role or uploaded a resume has given us
     # the strongest signal we will ever get, and the recommendations page was
@@ -318,26 +319,25 @@ async def _store_analysis(session, user_id: int, resume_text: str,
 
 @router.post("/ats")
 async def run_ats(request: Request, user: User = Depends(require_user),
-                  target_role: str = Form("")):
+                  target_role: str = Form(""), db: AsyncSession = Depends(get_db)):
     """Re-score against a (possibly different) target role.
 
     Scoring the same resume against a new role is the common case — people
     apply to more than one — and it must not require re-uploading the file.
     """
-    async with async_session() as s:
-        profile = await _get_or_create(s, user.id)
-        role = (target_role or "").strip()[:120]
-        if role:
-            profile.target_role = role
-        text = (profile.resume_text or "").strip()
-        if not text:
-            await s.commit()
-            return await _render_profile(
-                request, user,
-                error="No resume text yet — upload a file or paste the text first.")
-        await _store_analysis(s, user.id, text, profile.target_role or "")
-        await refresh_background_brief(s, user.id)
-        await s.commit()
+    profile = await _get_or_create(db, user.id)
+    role = (target_role or "").strip()[:120]
+    if role:
+        profile.target_role = role
+    text = (profile.resume_text or "").strip()
+    if not text:
+        await db.commit()
+        return await _render_profile(
+            request, user,
+            error="No resume text yet — upload a file or paste the text first.")
+    await _store_analysis(db, user.id, text, profile.target_role or "")
+    await refresh_background_brief(db, user.id)
+    await db.commit()
     # A new gap list is a new basis for recommending — see §5.2 `ats_run`.
     _kick_recommendations(user.id, "ats_run")
     return await _render_profile(request, user, message="Resume re-analyzed.")
@@ -345,7 +345,7 @@ async def run_ats(request: Request, user: User = Depends(require_user),
 
 @router.post("/email-prefs")
 async def save_email_prefs(request: Request, user: User = Depends(require_user),
-                           digest_opt_in: str = Form("")):
+                           digest_opt_in: str = Form(""), db: AsyncSession = Depends(get_db)):
     """The unsubscribe target. Every automated email links here.
 
     An unchecked box means off — this form always posts the complete truth
@@ -354,10 +354,9 @@ async def save_email_prefs(request: Request, user: User = Depends(require_user),
     impossible, since unchecking is exactly the case that sends nothing.
     """
     opted_in = bool(digest_opt_in)
-    async with async_session() as s:
-        await s.execute(update(User).where(User.id == user.id)
-                        .values(digest_opt_in=opted_in))
-        await s.commit()
+    await db.execute(update(User).where(User.id == user.id)
+                    .values(digest_opt_in=opted_in))
+    await db.commit()
     # The dependency-injected `user` is a snapshot from before this write, so
     # the page would otherwise re-render with the old checkbox state.
     user.digest_opt_in = opted_in
@@ -405,19 +404,18 @@ async def email_ats_report(request: Request, user: User = Depends(require_user))
 
 
 @router.get("/courses")
-async def my_courses(request: Request, user: User = Depends(require_user)):
+async def my_courses(request: Request, user: User = Depends(require_user), db: AsyncSession = Depends(get_db)):
     """Subscribed courses: live cohorts, ongoing self-paced access, and
     expired access — one page over the Enrollment rows created at
     /course/{slug}/enroll. Status is computed per row (enrollment_status),
     never stored, so this always reflects the current time honestly.
     """
-    async with async_session() as s:
-        rows = (await s.execute(
-            select(Enrollment, Product)
-            .join(Product, Product.id == Enrollment.product_id)
-            .where(Enrollment.user_id == user.id)
-            .order_by(Enrollment.created_at.desc())
-        )).all()
+    rows = (await db.execute(
+        select(Enrollment, Product)
+        .join(Product, Product.id == Enrollment.product_id)
+        .where(Enrollment.user_id == user.id)
+        .order_by(Enrollment.created_at.desc())
+    )).all()
 
     now = datetime.utcnow()
     live, ongoing, expired = [], [], []
@@ -433,13 +431,12 @@ async def my_courses(request: Request, user: User = Depends(require_user)):
 
 
 @router.get("/resume")
-async def download_resume(user: User = Depends(require_user)):
+async def download_resume(user: User = Depends(require_user), db: AsyncSession = Depends(get_db)):
     """Serve the user their OWN resume. The path comes from their row, never
     from the request, so there is no traversal surface here."""
-    async with async_session() as s:
-        profile = (await s.execute(
-            select(UserProfile).where(UserProfile.user_id == user.id)
-        )).scalar_one_or_none()
+    profile = (await db.execute(
+        select(UserProfile).where(UserProfile.user_id == user.id)
+    )).scalar_one_or_none()
     if profile is None or not profile.resume_path:
         return RedirectResponse("/profile", status_code=303)
     path = pathlib.Path(profile.resume_path)
@@ -449,26 +446,25 @@ async def download_resume(user: User = Depends(require_user)):
 
 
 @router.post("/resume/delete")
-async def delete_resume(user: User = Depends(require_user)):
-    async with async_session() as s:
-        profile = (await s.execute(
-            select(UserProfile).where(UserProfile.user_id == user.id)
-        )).scalar_one_or_none()
-        if profile is not None:
-            if profile.resume_path:
-                pathlib.Path(profile.resume_path).unlink(missing_ok=True)
-            profile.resume_filename = ""
-            profile.resume_path = ""
-            profile.resume_text = ""
-            profile.resume_uploaded_at = None
-            # Retire the score with the resume it was computed from. Leaving it
-            # current would show a user an ATS result for a document that no
-            # longer exists — the rows are kept, just no longer surfaced.
-            await s.execute(
-                update(ResumeAnalysis)
-                .where(ResumeAnalysis.user_id == user.id,
-                       ResumeAnalysis.is_current.is_(True))
-                .values(is_current=False)
-            )
-            await s.commit()
+async def delete_resume(user: User = Depends(require_user), db: AsyncSession = Depends(get_db)):
+    profile = (await db.execute(
+        select(UserProfile).where(UserProfile.user_id == user.id)
+    )).scalar_one_or_none()
+    if profile is not None:
+        if profile.resume_path:
+            pathlib.Path(profile.resume_path).unlink(missing_ok=True)
+        profile.resume_filename = ""
+        profile.resume_path = ""
+        profile.resume_text = ""
+        profile.resume_uploaded_at = None
+        # Retire the score with the resume it was computed from. Leaving it
+        # current would show a user an ATS result for a document that no
+        # longer exists — the rows are kept, just no longer surfaced.
+        await db.execute(
+            update(ResumeAnalysis)
+            .where(ResumeAnalysis.user_id == user.id,
+                   ResumeAnalysis.is_current.is_(True))
+            .values(is_current=False)
+        )
+        await db.commit()
     return RedirectResponse("/profile", status_code=303)

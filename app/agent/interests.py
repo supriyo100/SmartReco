@@ -22,7 +22,7 @@ from sqlalchemy import select
 
 from app.agent.scorer import cosine_distance, fingerprint, score_interests
 from app.db.models import Event, Product, UserProfile
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("agent.interests")
 
@@ -42,7 +42,7 @@ async def load_events(user_id: int, limit: int = MAX_EVENTS) -> list[dict]:
     the click happened.
     """
     since = datetime.utcnow() - timedelta(days=LOOKBACK_DAYS)
-    async with async_session() as s:
+    async with session_scope() as s:
         rows = (await s.execute(
             select(Event.event_type, Event.product_id, Event.dwell_ms,
                    Event.meta, Event.ts, Product.category)
@@ -80,7 +80,7 @@ async def refresh_interests(user_id: int) -> dict:
     vectors = score_interests(events)
     merged = vectors["merged"]
 
-    async with async_session() as s:
+    async with session_scope() as s:
         profile = (await s.execute(
             select(UserProfile).where(UserProfile.user_id == user_id)
         )).scalar_one_or_none()

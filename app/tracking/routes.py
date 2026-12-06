@@ -1,10 +1,10 @@
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, field_validator
 
 from app.tracking import queue as tq
+from fastapi import APIRouter, Request
 
 router = APIRouter()
 

@@ -28,7 +28,7 @@ from sqlalchemy import func, select
 
 from app.config import settings
 from app.db.models import Event, Product, Recommendation, ResumeAnalysis, User, UserProfile
-from app.db.session import async_session
+from app.db.session import session_scope
 from app.mail.sender import SendResult, send
 from app.mail.templating import render_pair
 
@@ -80,7 +80,7 @@ async def build_digest(user_id: int) -> dict | None:
     of this system (§5.1) is that a recommendation is only generated when
     behavior justifies it. No recommendation means no send.
     """
-    async with async_session() as s:
+    async with session_scope() as s:
         user, profile = await _load_user(s, user_id)
         if user is None or not user.is_active:
             return None
@@ -147,7 +147,7 @@ async def send_welcome(user_id: int) -> SendResult:
     unsubscribe link is first offered."""
     from app.profiles.routes import completeness
 
-    async with async_session() as s:
+    async with session_scope() as s:
         user, profile = await _load_user(s, user_id)
         if user is None:
             return SendResult(False, "failed", "no such user")
@@ -174,7 +174,7 @@ async def send_ats_report(user_id: int, force: bool = False) -> SendResult:
     """Email the current resume analysis, plus courses that close its gaps."""
     from app.profiles.ats import band
 
-    async with async_session() as s:
+    async with session_scope() as s:
         user, profile = await _load_user(s, user_id)
         if user is None:
             return SendResult(False, "failed", "no such user")
@@ -262,7 +262,7 @@ async def send_reengage(user_id: int, force: bool = False) -> SendResult:
     cutoff_days = settings.REENGAGE_AFTER_DAYS
     cutoff = datetime.utcnow() - timedelta(days=cutoff_days)
 
-    async with async_session() as s:
+    async with session_scope() as s:
         user, profile = await _load_user(s, user_id)
         if user is None or not user.is_active:
             return SendResult(False, "failed", "no such user")

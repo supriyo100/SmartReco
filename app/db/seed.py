@@ -13,7 +13,7 @@ import chromadb
 from app.agent.mesh import embed_batch
 from app.config import settings
 from app.db.models import Product
-from app.db.session import async_session
+from app.db.session import session_scope
 
 
 def embedding_text(p: dict) -> str:
@@ -40,7 +40,7 @@ async def main():
     client = chromadb.PersistentClient(path=settings.CHROMA_DIR)
     coll = client.get_or_create_collection("products")  # NEVER default embed fn (trap #1)
 
-    async with async_session() as s:
+    async with session_scope() as s:
         objs = []
         for p, t in zip(products, texts):
             obj = Product(**{k: v for k, v in p.items()}, content_hash=hashlib.sha256(t.encode()).hexdigest())

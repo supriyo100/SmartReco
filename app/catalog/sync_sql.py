@@ -21,7 +21,7 @@ from sqlalchemy import select
 
 from app.catalog.loader import as_product_row, load_all, validate_graph
 from app.db.models import Product, VectorOutbox
-from app.db.session import async_session
+from app.db.session import session_scope
 
 # Columns that live on the model. as_product_row also returns _mode (freshness
 # input, §3.3), which has no column — it stays in the JSON document.
@@ -40,7 +40,7 @@ async def sync(dirpath: str = "data/data_1", allow_pending: bool = True) -> dict
     pruned = validate_graph(courses, prune_pending=allow_pending)
 
     created = updated = unchanged = 0
-    async with async_session() as s:
+    async with session_scope() as s:
         for course in courses:
             row = as_product_row(course)
             row.pop("_mode", None)

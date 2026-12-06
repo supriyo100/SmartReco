@@ -5,6 +5,7 @@ prompt tells the model it may only name retrieved courses, but a rule stated in
 a prompt is a request — `_enforce_grounding` is what makes it a guarantee, and
 it is the chat equivalent of the validate node (§6).
 """
+import re
 import uuid
 
 import pytest
@@ -76,10 +77,10 @@ def test_offline_reply_with_no_courses_invents_nothing():
 # --- FTS query building ------------------------------------------------------
 
 def test_fts_query_neutralizes_operators():
-    """A chat message is a sentence; an apostrophe must not raise in FTS5."""
+    """A chat message is a sentence; an apostrophe must not reach to_tsquery."""
     q = fts_query("what's the difference between RAG and fine-tuning?")
-    assert '"' in q and "'" not in q
-    assert " OR " in q
+    assert "'" not in q
+    assert " | " in q
 
 
 @pytest.mark.parametrize("raw", [
@@ -88,10 +89,9 @@ def test_fts_query_neutralizes_operators():
 ])
 def test_fts_query_is_safe_on_hostile_input(raw):
     q = fts_query(raw)
-    # Every emitted token is individually quoted, so nothing can be read as an
-    # operator. Empty is a valid, safe result.
-    assert q == "" or all(part.strip().startswith('"') and part.strip().endswith('"')
-                          for part in q.split(" OR "))
+    # Every emitted token is a bare \w+ run joined by ` | `, so nothing can be
+    # read as a tsquery operator. Empty is a valid, safe result.
+    assert q == "" or all(re.fullmatch(r"\w+", part) for part in q.split(" | "))
 
 
 def test_fts_query_drops_stopwords_and_returns_empty_when_nothing_useful():
@@ -101,8 +101,9 @@ def test_fts_query_drops_stopwords_and_returns_empty_when_nothing_useful():
 
 def test_fts_query_keeps_meaningful_terms():
     q = fts_query("I want to learn langgraph and mlops")
-    assert '"langgraph"' in q and '"mlops"' in q
-    assert '"want"' not in q          # stopword
+    parts = q.split(" | ")
+    assert "langgraph" in parts and "mlops" in parts
+    assert "want" not in parts          # stopword
 
 
 # --- HTTP --------------------------------------------------------------------

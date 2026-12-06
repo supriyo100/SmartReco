@@ -26,7 +26,7 @@ from sqlalchemy import select, text
 
 from app.config import settings
 from app.db.models import Product
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("chat.retrieval")
 
@@ -53,30 +53,32 @@ _STOPWORDS = {
 
 
 def fts_query(raw: str) -> str:
-    """Turn free-text into a safe FTS5 OR-query.
+    r"""Turn free-text into a safe Postgres OR-tsquery (`tok | tok | ...`).
 
-    Quoting each token individually makes every one a literal, so no user input
-    can be interpreted as FTS5 operators. OR rather than AND because a chat
-    message is a sentence, not a search box — requiring every token to appear
-    would return nothing for almost any real question.
+    Tokens are reduced to `\w+` runs, so no user input can be interpreted as
+    tsquery operators. OR rather than AND because a chat message is a sentence,
+    not a search box — requiring every token to appear would return nothing for
+    almost any real question.
     """
     cleaned = _FTS_SPECIAL.sub(" ", raw or "")
     tokens = [t for t in re.findall(r"\w+", cleaned.lower())
               if len(t) > 2 and t not in _STOPWORDS]
     if not tokens:
         return ""
-    return " OR ".join(f'"{t}"' for t in tokens[:12])
+    return " | ".join(tokens[:12])
 
 
 async def _fts_search(query: str, limit: int = CANDIDATES) -> list[int]:
     q = fts_query(query)
     if not q:
         return []
-    async with async_session() as s:
+    async with session_scope() as s:
         try:
             rows = (await s.execute(
-                text("SELECT rowid FROM products_fts WHERE products_fts MATCH :q "
-                     "ORDER BY rank LIMIT :n"),
+                text("SELECT id FROM products "
+                     "WHERE search_tsv @@ to_tsquery('english', :q) "
+                     "ORDER BY ts_rank_cd(search_tsv, to_tsquery('english', :q)) DESC "
+                     "LIMIT :n"),
                 {"q": q, "n": limit},
             )).scalars().all()
         except Exception as exc:
@@ -172,7 +174,7 @@ async def retrieve(query: str, top_k: int = DEFAULT_TOP_K,
     # RERANK_POOL rather than top_k*3 so the pool does not shrink when a caller
     # asks for a small top_k — the reranker's job is to find the good ones.
     ordered = _rrf(lists)[:RERANK_POOL]
-    async with async_session() as s:
+    async with session_scope() as s:
         stmt = select(Product).where(Product.id.in_(ordered),
                                      Product.is_active.is_(True))
         if max_price is not None:
@@ -198,7 +200,7 @@ async def fallback_catalog(top_k: int = DEFAULT_TOP_K) -> list[Product]:
     course it names in real rows. It is explicitly labelled as a fallback in
     the prompt so the model does not present it as a targeted match.
     """
-    async with async_session() as s:
+    async with session_scope() as s:
         return list((await s.execute(
             select(Product).where(Product.is_active.is_(True))
             .order_by(Product.rating.desc()).limit(top_k)

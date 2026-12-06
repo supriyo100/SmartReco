@@ -26,11 +26,11 @@ async def render_preview(kind: str, user_id: int) -> str | None:
         from sqlalchemy import select
 
         from app.db.models import User, UserProfile
-        from app.db.session import async_session
+        from app.db.session import session_scope
         from app.mail.messages import _first_name
         from app.profiles.routes import completeness
 
-        async with async_session() as s:
+        async with session_scope() as s:
             user = (await s.execute(
                 select(User).where(User.id == user_id))).scalar_one_or_none()
             profile = (await s.execute(

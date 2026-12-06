@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db.models import DigestLog, User
-from app.db.session import async_session
+from app.db.session import session_scope
 from app.mail.messages import send_digest
 
 log = logging.getLogger("mail.digest")
@@ -50,7 +50,7 @@ async def _already_sent(session, user_id: int, day: str) -> bool:
 
 async def _record(user_id: int, day: str, status: str) -> bool:
     """Claim today's slot for this user. False if another run already had it."""
-    async with async_session() as s:
+    async with session_scope() as s:
         s.add(DigestLog(user_id=user_id, sent_date=day, status=status))
         try:
             await s.commit()
@@ -71,7 +71,7 @@ async def run_digest(force: bool = False, user_id: int | None = None) -> dict:
     report = {"date": day, "considered": 0, "sent": 0, "stored": 0,
               "skipped": 0, "failed": 0, "errors": []}
 
-    async with async_session() as s:
+    async with session_scope() as s:
         stmt = select(User.id).where(User.is_active.is_(True),
                                      User.digest_opt_in.is_(True))
         if user_id is not None:
@@ -85,7 +85,7 @@ async def run_digest(force: bool = False, user_id: int | None = None) -> dict:
         report["considered"] += 1
 
         if not force:
-            async with async_session() as s:
+            async with session_scope() as s:
                 if await _already_sent(s, uid, day):
                     report["skipped"] += 1
                     continue
@@ -132,7 +132,7 @@ async def run_reengage(force: bool = False) -> dict:
     from app.mail.messages import send_reengage
 
     report = {"considered": 0, "sent": 0, "stored": 0, "skipped": 0, "failed": 0}
-    async with async_session() as s:
+    async with session_scope() as s:
         user_ids = list((await s.execute(
             select(User.id).where(User.is_active.is_(True),
                                   User.digest_opt_in.is_(True))

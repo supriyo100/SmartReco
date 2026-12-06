@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.auth.security import COOKIE_NAME, SID_COOKIE, cookie_kwargs, read_session
 from app.db.models import User
-from app.db.session import async_session
+from app.db.session import session_scope
+from fastapi import Depends, HTTPException, Request, status
 
 
 async def identity_middleware(request: Request, call_next):
@@ -30,7 +30,7 @@ async def identity_middleware(request: Request, call_next):
     request.state.role = None
     request.state.email = None
     if request.state.user_id is not None:
-        async with async_session() as s:
+        async with session_scope() as s:
             # Both columns in the one lookup this already performed: the
             # sidebar shows the signed-in address on every page, and a second
             # query per request to fetch it would be pure waste.
@@ -64,7 +64,7 @@ async def current_user(request: Request) -> User | None:
     uid = getattr(request.state, "user_id", None)
     if not uid:
         return None
-    async with async_session() as s:
+    async with session_scope() as s:
         return (await s.execute(select(User).where(User.id == uid))).scalar_one_or_none()
 
 

@@ -17,12 +17,12 @@ from sqlalchemy import select
 
 from app.auth.security import hash_password
 from app.db.models import User
-from app.db.session import async_session
+from app.db.session import session_scope
 
 
 async def make_admin(email: str) -> int:
     email = email.strip().lower()
-    async with async_session() as s:
+    async with session_scope() as s:
         user = (await s.execute(select(User).where(User.email == email))).scalar_one_or_none()
         if user is None:
             print(f"✗ no user with email {email!r} — register first, or use create-admin")
@@ -47,7 +47,7 @@ async def create_admin(email: str, password: str | None) -> int:
     except ValueError as exc:
         print(f"✗ {exc}")
         return 1
-    async with async_session() as s:
+    async with session_scope() as s:
         if (await s.execute(select(User.id).where(User.email == email))).scalar_one_or_none():
             print(f"✗ {email} already exists — use make-admin to promote it")
             return 1

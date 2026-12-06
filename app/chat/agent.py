@@ -47,7 +47,7 @@ from app.db.models import (
     ResumeAnalysis,
     UserProfile,
 )
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("chat.agent")
 
@@ -164,7 +164,7 @@ async def build_user_context(user_id: int) -> tuple[str, dict]:
     """
     from app.chat.brief import _fingerprint, render_background_brief
 
-    async with async_session() as s:
+    async with session_scope() as s:
         profile = (await s.execute(
             select(UserProfile).where(UserProfile.user_id == user_id)
         )).scalar_one_or_none()
@@ -209,7 +209,7 @@ async def _history(conversation_id: int) -> list[dict]:
     so the read has to cover both — a LIMIT sized to the verbatim window would
     silently throw away the budget the user stated in turn three.
     """
-    async with async_session() as s:
+    async with session_scope() as s:
         rows = (await s.execute(
             select(ChatMessage)
             .where(ChatMessage.conversation_id == conversation_id)
@@ -397,7 +397,7 @@ async def _products_for_cards(cited_ids: set[int], seed: list[Product]) -> list[
     missing = cited_ids - have
     if not missing:
         return seed
-    async with async_session() as s:
+    async with session_scope() as s:
         extra = (await s.execute(
             select(Product).where(Product.id.in_(missing), Product.is_active.is_(True))
         )).scalars().all()
@@ -644,7 +644,7 @@ async def get_or_create_conversation(user_id: int,
     facts change — a reply that reads as wrong today may have been right for a
     profile that has since been edited.
     """
-    async with async_session() as s:
+    async with session_scope() as s:
         if conversation_id:
             conv = (await s.execute(
                 select(Conversation).where(Conversation.id == conversation_id,

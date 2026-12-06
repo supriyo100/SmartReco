@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db.models import Event
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("tracking")
 
@@ -28,7 +28,7 @@ async def writer_loop():
         if buf and (len(buf) >= FLUSH_ROWS or EVENT_QUEUE.empty()):
             rows, buf = buf, []
             try:
-                async with async_session() as s:
+                async with session_scope() as s:
                     stmt = pg_insert(Event).values(rows)
                     # idempotent on client event_uuid (retries are safe)
                     stmt = stmt.on_conflict_do_nothing(index_elements=["event_uuid"])
@@ -69,7 +69,7 @@ async def _consider(user_id: int) -> None:
 
 
 async def stats():
-    async with async_session() as s:
+    async with session_scope() as s:
         today = (await s.execute(
             select(func.count(Event.id)).where(func.date(Event.ts) == date.today().isoformat())
         )).scalar() or 0

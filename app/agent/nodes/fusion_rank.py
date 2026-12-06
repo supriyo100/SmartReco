@@ -34,7 +34,7 @@ import logging
 from sqlalchemy import select
 
 from app.db.models import Event, Product, Recommendation
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("agent.rank")
 
@@ -146,7 +146,7 @@ def graph_adjacency(p: Product, viewed_slugs: set[str]) -> float:
 
 async def _user_context(user_id: int) -> tuple[set[int], set[str], set[int]]:
     """(converted product ids, viewed slugs, previously recommended ids)."""
-    async with async_session() as s:
+    async with session_scope() as s:
         converted = set((await s.execute(
             select(Event.product_id).where(Event.user_id == user_id,
                                            Event.event_type == "conversion",

@@ -27,7 +27,7 @@ import logging
 from sqlalchemy import select
 
 from app.db.models import Product, ResumeAnalysis, UserProfile
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("agent.retrieve")
 
@@ -81,7 +81,7 @@ async def build_queries(user_id: int) -> tuple[list[dict], dict]:
     Returned together because both come from the same three rows, and reading
     them twice would double the DB work on the agent's critical path.
     """
-    async with async_session() as s:
+    async with session_scope() as s:
         profile = (await s.execute(
             select(UserProfile).where(UserProfile.user_id == user_id)
         )).scalar_one_or_none()

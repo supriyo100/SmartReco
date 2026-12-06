@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from app.catalog import vectors
 from app.config import settings
 from app.db.models import Product, VectorOutbox
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("outbox")
 
@@ -71,7 +71,7 @@ async def drain_once(limit: int = BATCH) -> dict:
         return {"skipped": "embeddings disabled (ENV=test) — Chroma sync deferred",
                 "upserted": 0, "deleted": 0, "failed": 0}
 
-    async with async_session() as s:
+    async with session_scope() as s:
         rows = (await s.execute(
             select(VectorOutbox)
             .where(VectorOutbox.status == "pending",
@@ -196,7 +196,7 @@ async def drain_all(max_batches: int = 50) -> dict:
 
 async def status() -> dict:
     """Queue health for the admin dashboard — divergence should be visible."""
-    async with async_session() as s:
+    async with session_scope() as s:
         by_status = dict((await s.execute(
             select(VectorOutbox.status, func.count(VectorOutbox.id))
             .group_by(VectorOutbox.status))).all())

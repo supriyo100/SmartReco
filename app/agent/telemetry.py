@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 
 from app.db.models import LLMCallLog
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("agent.telemetry")
 
@@ -26,7 +26,7 @@ async def record_llm_call(
     latency_ms: int = 0, status: str = "ok", error: str = "",
 ) -> None:
     try:
-        async with async_session() as s:
+        async with session_scope() as s:
             s.add(LLMCallLog(
                 kind=kind, provider=provider, model=model, user_id=user_id,
                 conversation_id=conversation_id, attempt=attempt, is_fallback=is_fallback,

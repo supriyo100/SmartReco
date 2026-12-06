@@ -23,7 +23,7 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.db.models import User
-from app.db.session import async_session
+from app.db.session import session_scope
 
 KINDS = ("digest", "welcome", "ats", "reengage")
 
@@ -42,7 +42,7 @@ def _say(line: str) -> None:
 
 
 async def _resolve_user(email: str) -> int | None:
-    async with async_session() as s:
+    async with session_scope() as s:
         return (await s.execute(
             select(User.id).where(User.email == email.strip().lower())
         )).scalar_one_or_none()

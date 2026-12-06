@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import case, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import require_admin
 from app.config import settings
@@ -23,9 +23,10 @@ from app.db.models import (
     User,
     VectorOutbox,
 )
-from app.db.session import async_session
+from app.db.session import get_db
 from app.mail.sender import MAIL_DIR
 from app.web.templating import render
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
@@ -55,26 +56,24 @@ async def _queue_outbox(session, product_id: int, op: str) -> None:
 
 @router.get("")
 @router.get("/")
-async def dashboard(request: Request):
-    async with async_session() as s:
-        counts = {
-            "products": (await s.execute(
-                select(func.count(Product.id)).where(Product.is_active.is_(True)))).scalar() or 0,
-            "users": (await s.execute(select(func.count(User.id)))).scalar() or 0,
-            "events": (await s.execute(select(func.count(Event.id)))).scalar() or 0,
-            "outbox_pending": (await s.execute(
-                select(func.count(VectorOutbox.id)).where(VectorOutbox.status == "pending"))).scalar() or 0,
-        }
+async def dashboard(request: Request, db: AsyncSession = Depends(get_db)):
+    counts = {
+        "products": (await db.execute(
+            select(func.count(Product.id)).where(Product.is_active.is_(True)))).scalar() or 0,
+        "users": (await db.execute(select(func.count(User.id)))).scalar() or 0,
+        "events": (await db.execute(select(func.count(Event.id)))).scalar() or 0,
+        "outbox_pending": (await db.execute(
+            select(func.count(VectorOutbox.id)).where(VectorOutbox.status == "pending"))).scalar() or 0,
+    }
     return render(request, "admin/dashboard.html", counts=counts)
 
 
 @router.get("/products")
-async def list_products(request: Request, include_inactive: bool = False):
-    async with async_session() as s:
-        stmt = select(Product)
-        if not include_inactive:
-            stmt = stmt.where(Product.is_active.is_(True))
-        products = (await s.execute(stmt.order_by(Product.title))).scalars().all()
+async def list_products(request: Request, include_inactive: bool = False, db: AsyncSession = Depends(get_db)):
+    stmt = select(Product)
+    if not include_inactive:
+        stmt = stmt.where(Product.is_active.is_(True))
+    products = (await db.execute(stmt.order_by(Product.title))).scalars().all()
     return render(request, "admin/products.html", products=products,
                   include_inactive=include_inactive)
 
@@ -98,31 +97,30 @@ async def create_product(
     related_ids: str = Form(""),
     instructor: str = Form(""),
     rating: float = Form(4.5),
+    db: AsyncSession = Depends(get_db),
 ):
     slug = slug.strip().lower()
-    async with async_session() as s:
-        if (await s.execute(select(Product.id).where(Product.slug == slug))).scalar_one_or_none():
-            return render(request, "admin/product_form.html", p=None, levels=LEVELS,
-                          error=f"slug {slug!r} already exists")
-        product = Product(
-            title=title.strip(), slug=slug, description=description,
-            category=category.strip(), level=level, price=price,
-            tags=_split_list(tags), prereq_ids=_split_list(prereq_ids),
-            related_ids=_split_list(related_ids), instructor=instructor.strip(),
-            rating=rating,
-        )
-        s.add(product)
-        await s.flush()               # need the PK for the outbox row
-        await _queue_outbox(s, product.id, "upsert")
-        await s.commit()
+    if (await db.execute(select(Product.id).where(Product.slug == slug))).scalar_one_or_none():
+        return render(request, "admin/product_form.html", p=None, levels=LEVELS,
+                      error=f"slug {slug!r} already exists")
+    product = Product(
+        title=title.strip(), slug=slug, description=description,
+        category=category.strip(), level=level, price=price,
+        tags=_split_list(tags), prereq_ids=_split_list(prereq_ids),
+        related_ids=_split_list(related_ids), instructor=instructor.strip(),
+        rating=rating,
+    )
+    db.add(product)
+    await db.flush()               # need the PK for the outbox row
+    await _queue_outbox(db, product.id, "upsert")
+    await db.commit()
     return RedirectResponse("/admin/products", status_code=303)
 
 
 @router.get("/products/{product_id}/edit")
-async def edit_product_form(request: Request, product_id: int):
-    async with async_session() as s:
-        product = (await s.execute(
-            select(Product).where(Product.id == product_id))).scalar_one_or_none()
+async def edit_product_form(request: Request, product_id: int, db: AsyncSession = Depends(get_db)):
+    product = (await db.execute(
+        select(Product).where(Product.id == product_id))).scalar_one_or_none()
     if product is None:
         raise HTTPException(404, "product not found")
     return render(request, "admin/product_form.html", p=product, levels=LEVELS)
@@ -144,52 +142,51 @@ async def update_product(
     instructor: str = Form(""),
     rating: float = Form(4.5),
     is_active: bool = Form(False),
+    db: AsyncSession = Depends(get_db),
 ):
     slug = slug.strip().lower()
-    async with async_session() as s:
-        product = (await s.execute(
-            select(Product).where(Product.id == product_id))).scalar_one_or_none()
-        if product is None:
-            raise HTTPException(404, "product not found")
-        clash = (await s.execute(
-            select(Product.id).where(Product.slug == slug, Product.id != product_id)
-        )).scalar_one_or_none()
-        if clash:
-            return render(request, "admin/product_form.html", p=product, levels=LEVELS,
-                          error=f"slug {slug!r} belongs to another product")
-        product.title = title.strip()
-        product.slug = slug
-        product.description = description
-        product.category = category.strip()
-        product.level = level
-        product.price = price
-        product.tags = _split_list(tags)
-        product.prereq_ids = _split_list(prereq_ids)
-        product.related_ids = _split_list(related_ids)
-        product.instructor = instructor.strip()
-        product.rating = rating
-        product.is_active = is_active
-        # Content changed, so the cached hash no longer describes it; clearing
-        # forces the next ingest to re-embed rather than skip.
-        product.content_hash = ""
-        await _queue_outbox(s, product.id, "upsert" if is_active else "delete")
-        await s.commit()
+    product = (await db.execute(
+        select(Product).where(Product.id == product_id))).scalar_one_or_none()
+    if product is None:
+        raise HTTPException(404, "product not found")
+    clash = (await db.execute(
+        select(Product.id).where(Product.slug == slug, Product.id != product_id)
+    )).scalar_one_or_none()
+    if clash:
+        return render(request, "admin/product_form.html", p=product, levels=LEVELS,
+                      error=f"slug {slug!r} belongs to another product")
+    product.title = title.strip()
+    product.slug = slug
+    product.description = description
+    product.category = category.strip()
+    product.level = level
+    product.price = price
+    product.tags = _split_list(tags)
+    product.prereq_ids = _split_list(prereq_ids)
+    product.related_ids = _split_list(related_ids)
+    product.instructor = instructor.strip()
+    product.rating = rating
+    product.is_active = is_active
+    # Content changed, so the cached hash no longer describes it; clearing
+    # forces the next ingest to re-embed rather than skip.
+    product.content_hash = ""
+    await _queue_outbox(db, product.id, "upsert" if is_active else "delete")
+    await db.commit()
     return RedirectResponse("/admin/products", status_code=303)
 
 
 @router.post("/products/{product_id}/delete")
-async def delete_product(product_id: int):
+async def delete_product(product_id: int, db: AsyncSession = Depends(get_db)):
     """Soft delete (arch §1.1): is_active=false, plus a Chroma delete so the
     course stops being retrievable. The row stays — events and stored
     recommendations reference it, and a hard delete would orphan them."""
-    async with async_session() as s:
-        product = (await s.execute(
-            select(Product).where(Product.id == product_id))).scalar_one_or_none()
-        if product is None:
-            raise HTTPException(404, "product not found")
-        product.is_active = False
-        await _queue_outbox(s, product.id, "delete")
-        await s.commit()
+    product = (await db.execute(
+        select(Product).where(Product.id == product_id))).scalar_one_or_none()
+    if product is None:
+        raise HTTPException(404, "product not found")
+    product.is_active = False
+    await _queue_outbox(db, product.id, "delete")
+    await db.commit()
     return RedirectResponse("/admin/products", status_code=303)
 
 
@@ -255,7 +252,7 @@ async def run_sync(request: Request):
 
 
 @router.get("/mail")
-async def mail_dashboard(request: Request, message: str = "", error: str = ""):
+async def mail_dashboard(request: Request, message: str = "", error: str = "", db: AsyncSession = Depends(get_db)):
     """What the mail system would do, and to whom.
 
     Shows configuration state first because the single most common confusion is
@@ -264,13 +261,12 @@ async def mail_dashboard(request: Request, message: str = "", error: str = ""):
     """
     from app.mail.digest import _today
 
-    async with async_session() as s:
-        users = (await s.execute(
-            select(User).where(User.is_active.is_(True)).order_by(User.email)
-        )).scalars().all()
-        sent_today = {row for row in (await s.execute(
-            select(DigestLog.user_id).where(DigestLog.sent_date == _today())
-        )).scalars().all()}
+    users = (await db.execute(
+        select(User).where(User.is_active.is_(True)).order_by(User.email)
+    )).scalars().all()
+    sent_today = {row for row in (await db.execute(
+        select(DigestLog.user_id).where(DigestLog.sent_date == _today())
+    )).scalars().all()}
 
     return render(request, "admin/mail.html",
                   users=users, sent_today=sent_today, today=_today(),
@@ -374,12 +370,11 @@ async def preview_mail(request: Request, kind: str, user_id: int):
 
 
 @router.get("/agent-runs")
-async def agent_runs(request: Request, limit: int = 100):
-    async with async_session() as s:
-        runs = (await s.execute(
-            select(AgentRun).order_by(AgentRun.created_at.desc()).limit(limit)
-        )).scalars().all()
-        avg_calls = (await s.execute(select(func.avg(AgentRun.llm_calls)))).scalar()
+async def agent_runs(request: Request, limit: int = 100, db: AsyncSession = Depends(get_db)):
+    runs = (await db.execute(
+        select(AgentRun).order_by(AgentRun.created_at.desc()).limit(limit)
+    )).scalars().all()
+    avg_calls = (await db.execute(select(func.avg(AgentRun.llm_calls)))).scalar()
     return render(request, "admin/agent_runs.html", runs=runs, avg_calls=avg_calls)
 
 
@@ -468,7 +463,7 @@ async def update_smtp(
 
 
 @router.get("/llm-usage")
-async def llm_usage(request: Request, limit: int = 100):
+async def llm_usage(request: Request, limit: int = 100, db: AsyncSession = Depends(get_db)):
     """Token/latency/cost telemetry from `llm_call_log` (app/agent/telemetry.py)
     — every provider attempt from both the chat agent and the recommendation
     pipeline, plus how many turns the usage guardrails (app/chat/guardrails.py)
@@ -476,41 +471,40 @@ async def llm_usage(request: Request, limit: int = 100):
     this costing right now", not a historical archive.
     """
     since_day = datetime.utcnow() - timedelta(days=1)
-    async with async_session() as s:
-        calls_24h, tokens_24h, avg_latency_24h, errors_24h = (await s.execute(
-            select(func.count(LLMCallLog.id),
-                  func.coalesce(func.sum(LLMCallLog.total_tokens), 0),
-                  func.coalesce(func.avg(LLMCallLog.latency_ms), 0),
-                  func.coalesce(func.sum(case((LLMCallLog.status == "error", 1), else_=0)), 0))
-            .where(LLMCallLog.created_at >= since_day)
-        )).one()
+    calls_24h, tokens_24h, avg_latency_24h, errors_24h = (await db.execute(
+        select(func.count(LLMCallLog.id),
+              func.coalesce(func.sum(LLMCallLog.total_tokens), 0),
+              func.coalesce(func.avg(LLMCallLog.latency_ms), 0),
+              func.coalesce(func.sum(case((LLMCallLog.status == "error", 1), else_=0)), 0))
+        .where(LLMCallLog.created_at >= since_day)
+    )).one()
 
-        by_provider = (await s.execute(
-            select(LLMCallLog.provider, func.count(LLMCallLog.id),
-                  func.coalesce(func.sum(LLMCallLog.total_tokens), 0),
-                  func.coalesce(func.avg(LLMCallLog.latency_ms), 0))
-            .where(LLMCallLog.created_at >= since_day)
-            .group_by(LLMCallLog.provider)
-            .order_by(func.sum(LLMCallLog.total_tokens).desc())
-        )).all()
+    by_provider = (await db.execute(
+        select(LLMCallLog.provider, func.count(LLMCallLog.id),
+              func.coalesce(func.sum(LLMCallLog.total_tokens), 0),
+              func.coalesce(func.avg(LLMCallLog.latency_ms), 0))
+        .where(LLMCallLog.created_at >= since_day)
+        .group_by(LLMCallLog.provider)
+        .order_by(func.sum(LLMCallLog.total_tokens).desc())
+    )).all()
 
-        by_kind = (await s.execute(
-            select(LLMCallLog.kind, func.count(LLMCallLog.id),
-                  func.coalesce(func.sum(LLMCallLog.total_tokens), 0))
-            .where(LLMCallLog.created_at >= since_day)
-            .group_by(LLMCallLog.kind)
-            .order_by(func.sum(LLMCallLog.total_tokens).desc())
-        )).all()
+    by_kind = (await db.execute(
+        select(LLMCallLog.kind, func.count(LLMCallLog.id),
+              func.coalesce(func.sum(LLMCallLog.total_tokens), 0))
+        .where(LLMCallLog.created_at >= since_day)
+        .group_by(LLMCallLog.kind)
+        .order_by(func.sum(LLMCallLog.total_tokens).desc())
+    )).all()
 
-        recent = (await s.execute(
-            select(LLMCallLog).order_by(LLMCallLog.created_at.desc()).limit(limit)
-        )).scalars().all()
+    recent = (await db.execute(
+        select(LLMCallLog).order_by(LLMCallLog.created_at.desc()).limit(limit)
+    )).scalars().all()
 
-        blocked_24h = (await s.execute(
-            select(func.count(ChatMessage.id))
-            .where(ChatMessage.model_used == "budget-exceeded",
-                  ChatMessage.created_at >= since_day)
-        )).scalar()
+    blocked_24h = (await db.execute(
+        select(func.count(ChatMessage.id))
+        .where(ChatMessage.model_used == "budget-exceeded",
+              ChatMessage.created_at >= since_day)
+    )).scalar()
 
     max_provider_tokens = max((row[2] for row in by_provider), default=0) or 1
 

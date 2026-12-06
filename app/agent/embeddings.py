@@ -37,7 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.config import settings
 from app.db.models import EmbeddingCache
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("embeddings")
 
@@ -157,7 +157,7 @@ async def embed_batch(texts: list[str], *,
     keys = [_cache_key(t, backend) for t in texts]
     out: dict[str, list[float]] = {}
 
-    async with async_session() as s:
+    async with session_scope() as s:
         rows = (await s.execute(
             select(EmbeddingCache).where(EmbeddingCache.text_hash.in_(keys))
         )).scalars()
@@ -188,7 +188,7 @@ async def embed_batch(texts: list[str], *,
         else:
             vectors = await _embed_local(pending, is_query)
 
-        async with async_session() as s:
+        async with session_scope() as s:
             for (key, _), vector in zip(missing, vectors):
                 out[key] = vector
                 # ON CONFLICT DO NOTHING: two calls embedding the same text

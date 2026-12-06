@@ -39,7 +39,7 @@ from sqlalchemy import update
 
 from app.config import settings
 from app.db.models import AgentRun, Recommendation
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("agent.graph")
 
@@ -161,7 +161,7 @@ async def _store(user_id: int, narrative: str, items: list[dict], facts: dict,
     from app.agent.scorer import fingerprint
     from app.chat.brief import refresh_background_brief
 
-    async with async_session() as s:
+    async with session_scope() as s:
         await s.execute(
             update(Recommendation)
             .where(Recommendation.user_id == user_id,
@@ -195,7 +195,7 @@ async def _record_run(user_id: int, trace_id: str, node_path: list[str],
     which is the question it exists for.
     """
     try:
-        async with async_session() as s:
+        async with session_scope() as s:
             s.add(AgentRun(
                 user_id=user_id, trace_id=trace_id, node_path=node_path,
                 retrieval_rounds=node_path.count("retrieve"),

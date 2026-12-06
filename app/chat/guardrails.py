@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 
 from app.config import settings
 from app.db.models import LLMCallLog
-from app.db.session import async_session
+from app.db.session import session_scope
 
 
 @dataclass
@@ -32,7 +32,7 @@ async def check_budget(user_id: int, conversation_id: int) -> BudgetCheck:
     platform-wide outage to be noticed, and a platform-wide cap should not
     require every user to have individually misbehaved."""
     since_day = datetime.utcnow() - timedelta(days=1)
-    async with async_session() as s:
+    async with session_scope() as s:
         session_tokens = (await s.execute(
             select(func.coalesce(func.sum(LLMCallLog.total_tokens), 0))
             .where(LLMCallLog.conversation_id == conversation_id)

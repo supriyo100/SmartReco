@@ -27,7 +27,7 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.db.models import Setting
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("admin.secrets")
 
@@ -87,7 +87,7 @@ def _update_env_file(updates: dict[str, str]) -> None:
 
 async def _persist(key: str, value: str, *, encrypted: bool) -> None:
     stored = _fernet().encrypt(value.encode()).decode() if encrypted else value
-    async with async_session() as s:
+    async with session_scope() as s:
         row = (await s.execute(select(Setting).where(Setting.key == key))).scalar_one_or_none()
         if row is None:
             row = Setting(key=key)
@@ -170,7 +170,7 @@ async def load_persisted_settings() -> None:
     """Replay DB-saved overrides on top of whatever .env loaded at import
     time. Called once from the app lifespan, before the Mesh model check —
     a key saved from the admin UI must win over a stale .env."""
-    async with async_session() as s:
+    async with session_scope() as s:
         rows = (await s.execute(select(Setting))).scalars().all()
 
     changed_mesh_key = False

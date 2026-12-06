@@ -23,7 +23,7 @@ from sqlalchemy import select
 from app.chat.retrieval import retrieve
 from app.config import settings
 from app.db.models import Product, UserProfile
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("chat.tools")
 
@@ -73,7 +73,7 @@ async def get_course_details(course_id: int, runtime: ToolRuntime[ChatContext]) 
     covers before you recommend it."""
     from app.chat.agent import _fmt_course
 
-    async with async_session() as s:
+    async with session_scope() as s:
         product = (await s.execute(
             select(Product).where(Product.id == course_id, Product.is_active.is_(True))
         )).scalar_one_or_none()
@@ -100,7 +100,7 @@ async def update_learner_profile(runtime: ToolRuntime[ChatContext],
     if not fields:
         return "Nothing to update."
 
-    async with async_session() as s:
+    async with session_scope() as s:
         profile = (await s.execute(
             select(UserProfile).where(UserProfile.user_id == user_id)
         )).scalar_one_or_none()

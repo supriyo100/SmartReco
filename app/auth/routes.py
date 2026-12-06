@@ -19,9 +19,9 @@ import asyncio
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import (
     COOKIE_NAME,
@@ -32,9 +32,10 @@ from app.auth.security import (
     verify_password,
 )
 from app.db.models import Event, User, UserProfile
-from app.db.session import async_session
+from app.db.session import get_db, session_scope
 from app.profiles.ats import ROLES
 from app.web.templating import render
+from fastapi import APIRouter, Depends, Form, Request
 
 log = logging.getLogger("auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -47,7 +48,7 @@ async def _stitch_session_events(session_id: str, user_id: int) -> int:
     """
     if not session_id:
         return 0
-    async with async_session() as s:
+    async with session_scope() as s:
         res = await s.execute(
             update(Event)
             .where(Event.session_id == session_id, Event.user_id.is_(None))
@@ -79,6 +80,7 @@ async def register(
     experience_years: str = Form(""),
     goals: str = Form(""),
     digest_opt_in: str = Form(""),
+    db: AsyncSession = Depends(get_db),
 ):
     email = email.strip().lower()
     # Everything typed is echoed back on an error, so a failed password rule
@@ -95,34 +97,33 @@ async def register(
     except ValueError as exc:
         return render(request, "auth/register.html", error=str(exc), **typed)
 
-    async with async_session() as s:
-        exists = (await s.execute(select(User.id).where(User.email == email))).scalar_one_or_none()
-        if exists:
-            return render(request, "auth/register.html",
-                          error="That email is already registered.", **typed)
-        user = User(email=email, password_hash=pw_hash, role="user",
-                    digest_opt_in=bool(digest_opt_in))
-        s.add(user)
-        await s.flush()          # need user.id for the profile row
+    exists = (await db.execute(select(User.id).where(User.email == email))).scalar_one_or_none()
+    if exists:
+        return render(request, "auth/register.html",
+                      error="That email is already registered.", **typed)
+    user = User(email=email, password_hash=pw_hash, role="user",
+                digest_opt_in=bool(digest_opt_in))
+    db.add(user)
+    await db.flush()          # need user.id for the profile row
 
-        # The profile row is created here rather than lazily on first visit to
-        # /profile, so the recommender never has to special-case its absence.
-        # Only DECLARED columns are written — the derived half belongs to the
-        # interest model (§1.2) and must not be initialized by this path.
-        years: int | None = None
-        raw_years = (experience_years or "").strip()
-        if raw_years.isdigit() and 0 <= int(raw_years) <= 60:
-            years = int(raw_years)
+    # The profile row is created here rather than lazily on first visit to
+    # /profile, so the recommender never has to special-case its absence.
+    # Only DECLARED columns are written — the derived half belongs to the
+    # interest model (§1.2) and must not be initialized by this path.
+    years: int | None = None
+    raw_years = (experience_years or "").strip()
+    if raw_years.isdigit() and 0 <= int(raw_years) <= 60:
+        years = int(raw_years)
 
-        s.add(UserProfile(
-            user_id=user.id,
-            full_name=(full_name or "").strip()[:200],
-            target_role=(target_role or "").strip()[:120],
-            goals=(goals or "").strip()[:2000],
-            experience_years=years,
-        ))
-        await s.commit()
-        await s.refresh(user)
+    db.add(UserProfile(
+        user_id=user.id,
+        full_name=(full_name or "").strip()[:200],
+        target_role=(target_role or "").strip()[:120],
+        goals=(goals or "").strip()[:2000],
+        experience_years=years,
+    ))
+    await db.commit()
+    await db.refresh(user)
 
     n = await _stitch_session_events(getattr(request.state, "session_id", ""), user.id)
     log.info("registered user_id=%s stitched_events=%d", user.id, n)
@@ -157,10 +158,9 @@ async def login_form(request: Request):
 
 
 @router.post("/login")
-async def login(request: Request, email: str = Form(...), password: str = Form(...)):
+async def login(request: Request, email: str = Form(...), password: str = Form(...), db: AsyncSession = Depends(get_db)):
     email = email.strip().lower()
-    async with async_session() as s:
-        user = (await s.execute(select(User).where(User.email == email))).scalar_one_or_none()
+    user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
 
     # One message for both branches — telling an attacker which half was wrong
     # turns the login form into an account-enumeration oracle.
@@ -168,10 +168,9 @@ async def login(request: Request, email: str = Form(...), password: str = Form(.
         return render(request, "auth/login.html", email=email,
                       error="Incorrect email or password.")
 
-    async with async_session() as s:
-        await s.execute(update(User).where(User.id == user.id)
-                        .values(last_login_at=datetime.utcnow()))
-        await s.commit()
+    await db.execute(update(User).where(User.id == user.id)
+                    .values(last_login_at=datetime.utcnow()))
+    await db.commit()
 
     n = await _stitch_session_events(getattr(request.state, "session_id", ""), user.id)
     log.info("login user_id=%s stitched_events=%d", user.id, n)

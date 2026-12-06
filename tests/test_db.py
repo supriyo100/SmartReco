@@ -4,8 +4,8 @@ is built on (a generated tsvector and a pgvector column)."""
 import pytest
 from sqlalchemy import func, select, text
 
-from app.db.models import User
 from app.config import settings
+from app.db.models import User
 from app.db.session import engine, get_db, make_engine, session_scope
 
 

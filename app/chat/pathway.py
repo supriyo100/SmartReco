@@ -21,7 +21,7 @@ import re
 from sqlalchemy import select
 
 from app.db.models import Product
-from app.db.session import async_session
+from app.db.session import session_scope
 
 # Mermaid node ids must be identifier-safe; labels must not contain quotes or
 # newlines or the diagram fails to parse — silently, in the browser.
@@ -205,7 +205,7 @@ async def _resolve_prereqs(courses: list[Product]) -> dict[int, list[Product]]:
     if not wanted:
         return {}
 
-    async with async_session() as s:
+    async with session_scope() as s:
         rows = list((await s.execute(
             select(Product).where(Product.slug.in_(wanted),
                                   Product.is_active.is_(True))

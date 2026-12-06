@@ -30,7 +30,7 @@ import re
 from sqlalchemy import select
 
 from app.db.models import Product
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("agent.validate")
 
@@ -54,7 +54,7 @@ async def run(items: list[dict], allowed_ids: set[int],
 
     # 2. Still real, still active.
     ids = [i["product_id"] for i in grounded]
-    async with async_session() as s:
+    async with session_scope() as s:
         live = set((await s.execute(
             select(Product.id).where(Product.id.in_(ids),
                                      Product.is_active.is_(True))

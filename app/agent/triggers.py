@@ -40,7 +40,7 @@ from sqlalchemy import func, select
 
 from app.config import settings
 from app.db.models import Event, Recommendation, ResumeAnalysis, UserProfile
-from app.db.session import async_session
+from app.db.session import session_scope
 
 log = logging.getLogger("agent.triggers")
 
@@ -72,7 +72,7 @@ async def should_run(user_id: int, reason_hint: str = "") -> tuple[bool, str, di
     now = datetime.utcnow()
     diagnostics: dict = {"hint": reason_hint}
 
-    async with async_session() as s:
+    async with session_scope() as s:
         profile = (await s.execute(
             select(UserProfile).where(UserProfile.user_id == user_id)
         )).scalar_one_or_none()
@@ -144,7 +144,7 @@ async def should_run(user_id: int, reason_hint: str = "") -> tuple[bool, str, di
                 return True, "fingerprint_move", diagnostics
 
     # Sustained reading that a coarse fingerprint missed.
-    async with async_session() as s:
+    async with session_scope() as s:
         since_last = (await s.execute(
             select(func.count(Event.id)).where(
                 Event.user_id == user_id, Event.ts >= current.created_at)

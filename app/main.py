@@ -2,7 +2,6 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.admin.routes import router as admin_router
@@ -16,6 +15,7 @@ from app.profiles.routes import router as profile_router
 from app.tracking.queue import writer_loop
 from app.tracking.routes import router as tracking_router
 from app.web.routes import router as web_router
+from fastapi import FastAPI
 
 logging.basicConfig(level=logging.INFO)
 

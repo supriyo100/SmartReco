@@ -1,3 +1,10 @@
 line-length = 100
+target-version = "py311"
+extend-exclude = ["data", "graphify-out", "docs"]
+
 [lint]
-select = ["E", "F", "I", "W"]
+select = ["E", "F", "I", "W", "B006", "B904", "ASYNC"]
+# ASYNC240: small local-file reads (resumes, catalog JSON) are fine inline.
+
+# Long lines are the formatter's job, not a lint failure.
+ignore = ["E501", "ASYNC240"]
