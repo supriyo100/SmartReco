@@ -24,6 +24,12 @@ rotate(refresh):
     issue_tokens(user, role, family=family)          # same family, new pair
 ```
 
+**Concurrent requests are not theft.** A page navigation and the tracker's
+`sendBeacon`, or two open tabs, can spend the same token within milliseconds. A second use
+within `REFRESH_RACE_GRACE_S` (10 s) of the first is treated as that race. The losing request
+is anonymous for that one response and leaves the cookies alone, and the winner sets the new
+ones. Static files and `/api/events` never rotate at all.
+
 A stolen refresh token can be used once. The next time either party presents it, the server
 sees a used token, and every token in that family is revoked. Re-reading the role on each
 rotation means a demotion takes effect within one access lifetime (15 minutes), without a DB
@@ -66,6 +72,9 @@ chat to 20 per minute.
 | denylist check | fail open | a 15-minute token is bounded anyway |
 | rate limits, budget | fail open | availability over metering |
 | scheduler locks | fail closed (skip the run) | a duplicate email cannot be recalled |
+
+Outside `ENV=development`/`test`, the app refuses to start while `JWT_SECRET` or `SECRET_KEY`
+is still a public default (`app.config.insecure_secrets`).
 
 Passwords are hashed with bcrypt. An admin is created with
 `python -m app.auth.cli create-admin you@example.com`.

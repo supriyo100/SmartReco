@@ -106,6 +106,7 @@ async def test_cross_encoder_falls_back_when_model_unavailable(catalog, monkeypa
         raise OSError("offline")
 
     monkeypatch.setattr(rr, "_load_cross_encoder", boom)
+    monkeypatch.setattr(rr, "_ce_failed_at", None)      # restored after the test
     r = await search("python data pipelines", top_k=5, mode="cross_encoder")
     assert r.mode_used == "heuristic"
     assert r.products
@@ -166,3 +167,40 @@ def test_ingest_cli_runs_on_a_psycopg_compatible_loop(monkeypatch):
     finally:
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     assert seen["policy"] == "WindowsSelectorEventLoopPolicy"
+
+
+async def test_missing_cross_encoder_warns_once_and_stops_retrying(catalog, monkeypatch, caplog):
+    """Offline first run: one load attempt and one warning, not one per request."""
+    import app.rag.rerank as rr
+
+    attempts = []
+
+    def boom():
+        attempts.append(1)
+        raise OSError("offline")
+
+    monkeypatch.setattr(rr, "_load_cross_encoder", boom)
+    monkeypatch.setattr(rr, "_ce_failed_at", None)
+    with caplog.at_level("WARNING", logger="rag.rerank"):
+        for _ in range(3):
+            r = await search("python data pipelines", top_k=5, mode="cross_encoder")
+            assert r.mode_used == "heuristic" and r.products
+    assert len(attempts) == 1
+    assert sum("cross-encoder unavailable" in m for m in caplog.messages) == 1
+
+
+async def test_missing_embedder_is_not_retried_per_request(catalog, monkeypatch):
+    import app.rag.embed as emb
+
+    attempts = []
+
+    def boom():
+        attempts.append(1)
+        raise OSError("offline")
+
+    monkeypatch.setattr(emb, "_model", boom)
+    monkeypatch.setattr(emb, "_model_failed_at", None)
+    for _ in range(3):
+        r = await search("kubernetes", top_k=5, mode="fusion")
+        assert r.path == "lexical"
+    assert len(attempts) == 1

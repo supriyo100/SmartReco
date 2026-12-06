@@ -35,6 +35,18 @@ class InvalidToken(Exception):
     """Unknown, expired, malformed or revoked."""
 
 
+# Two requests carrying the same expired session (a page navigation and the
+# tracker's sendBeacon, or two tabs) legitimately spend one refresh token twice
+# within milliseconds. A replay inside this window is treated as that race, not
+# as theft; later replays still revoke the family.
+REFRESH_RACE_GRACE_S = 10
+
+
+class TokenRace(InvalidToken):
+    """Lost a concurrent rotation of the same token. Not theft: stay anonymous
+    for this request and leave the cookies alone; the winner sets new ones."""
+
+
 class TokenReuse(InvalidToken):
     """A rotated refresh token was presented again; its family is now revoked."""
 
@@ -114,8 +126,12 @@ async def rotate(refresh: str) -> tuple[str, str, Principal]:
     if await r.exists(f"rtfam:{family}"):
         raise InvalidToken("refresh family revoked")
     if await r.hincrby(key, "used", 1) > 1:
+        first_use = await r.hget(key, "used_at")
+        if first_use is None or time.time() - float(first_use) < REFRESH_RACE_GRACE_S:
+            raise TokenRace("concurrent rotation of the same refresh token")
         await revoke_family(family)
         raise TokenReuse("refresh token reused")
+    await r.hset(key, "used_at", str(time.time()))
 
     async with session_scope() as s:
         user = (await s.execute(

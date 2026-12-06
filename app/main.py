@@ -24,6 +24,11 @@ from fastapi import Depends, FastAPI, Request
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.config import insecure_secrets
+
+    if bad := insecure_secrets():
+        raise RuntimeError(f"refusing to start with ENV={settings.ENV}: {', '.join(bad)} "
+                           "still at a public default; set a long random value")
     from app.admin.secrets_store import load_persisted_settings
     # Admin-saved key/model overrides (app/admin/routes.py settings_page) win
     # over whatever .env loaded at import time — must run before the model

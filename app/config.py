@@ -142,6 +142,20 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+
+# Shipped defaults and .env.example placeholders: public, so anyone could sign
+# an admin JWT with them. Fine on a laptop; refused anywhere else.
+_PLACEHOLDER_SECRETS = {"", "dev", "dev-change-me", "change_me_long_random",
+                        "change-me-to-a-long-random-string"}
+
+
+def insecure_secrets() -> list[str]:
+    """Signing secrets still at a public default, outside development/test."""
+    if settings.ENV in ("development", "test"):
+        return []
+    return [k for k in ("JWT_SECRET", "SECRET_KEY")
+            if getattr(settings, k) in _PLACEHOLDER_SECRETS or len(getattr(settings, k)) < 16]
+
 # pydantic-settings reads .env into `settings` only — it never touches
 # os.environ. LangChain/LangSmith's tracing is activated purely by reading
 # the process environment at call time, so without this, LANGSMITH_TRACING=1

@@ -33,18 +33,62 @@ def test_tracing_noop_without_endpoint(monkeypatch):
     assert obs.build_tracer_provider() is None
 
 
-async def test_requests_succeed_when_exporter_unreachable(monkeypatch):
+async def test_requests_succeed_when_exporter_unreachable(monkeypatch, caplog):
+    """An app instrumented with a provider whose collector is down: same status
+    codes, spans really are exported (and fail), and the failure is only logged."""
+    from httpx import ASGITransport, AsyncClient
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+    from fastapi import FastAPI
+
     monkeypatch.setattr(obs.settings, "OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
     provider = obs.build_tracer_provider()
     assert isinstance(provider, TracerProvider)
-    tracer = provider.get_tracer("test")
+    exported: list[int] = []
+    exporter = provider._active_span_processor._span_processors[0].span_exporter
+    real_export = exporter.export
+    monkeypatch.setattr(exporter, "export",
+                        lambda spans: (exported.append(len(spans)), real_export(spans))[1])
+
+    app = FastAPI()
+
+    @app.get("/ok")
+    async def ok():
+        return {"ok": True}
+
+    @app.get("/missing")
+    async def missing():
+        from fastapi import HTTPException
+        raise HTTPException(404)
+
+    FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
     try:
-        with tracer.start_as_current_span("request"):
-            async with http_client() as c:
-                assert (await c.get("/")).status_code == 200
-        provider.force_flush(timeout_millis=2000)       # export fails quietly
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+            assert (await c.get("/ok")).status_code == 200
+            assert (await c.get("/missing")).status_code == 404
+        with caplog.at_level(logging.WARNING):
+            provider.force_flush(timeout_millis=5000)
     finally:
         provider.shutdown()
+        FastAPIInstrumentor.uninstrument_app(app)
+    assert sum(exported) >= 2                                # spans reached the exporter
+    assert any("export" in r.getMessage().lower() or "transient" in r.getMessage().lower()
+               for r in caplog.records)                      # and the failure was logged
+
+
+def test_langfuse_unreachable_never_raises(monkeypatch):
+    """Keys set, host down: an LLM generation still opens, records and flushes."""
+    monkeypatch.setattr(obs.settings, "LANGFUSE_PUBLIC_KEY", "pk-lf-test")
+    monkeypatch.setattr(obs.settings, "LANGFUSE_SECRET_KEY", "sk-lf-test")
+    monkeypatch.setattr(obs.settings, "LANGFUSE_HOST", "http://127.0.0.1:9")
+    monkeypatch.setattr(obs, "_langfuse", None)
+    client = obs.langfuse_client()
+    assert client is not None
+    with obs.llm_generation("llm.test", model="m", input=[{"role": "user", "content": "hi"}],
+                            version="p@v1") as gen:
+        gen.update(output="ok", usage_details={"input": 1, "output": 1})
+    client.flush()
+    client.shutdown()
 
 
 def test_trace_id_in_log_record(caplog):

@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import sys
+import time
 
 from app.config import settings
 
@@ -25,6 +26,30 @@ def _model():
     from fastembed import TextEmbedding
 
     return TextEmbedding(model_name=settings.RAG_EMBED_MODEL)
+
+
+# functools.cache does not cache exceptions: without this, a missing model
+# (offline first run) would retry the download on every request. A failed
+# load is remembered and retried at most every MODEL_RETRY_S.
+MODEL_RETRY_S = 600
+_model_failed_at: float | None = None
+
+
+class EmbedderUnavailable(RuntimeError):
+    """The embedding model failed to load recently; not retried yet."""
+
+
+def _loaded_model():
+    global _model_failed_at
+    if _model_failed_at is not None and time.monotonic() - _model_failed_at < MODEL_RETRY_S:
+        raise EmbedderUnavailable("embedding model unavailable (cached failure)")
+    try:
+        model = _model()
+    except Exception:
+        _model_failed_at = time.monotonic()
+        raise
+    _model_failed_at = None
+    return model
 
 
 # Process-level memo keyed on the exact text. Embeddings are a pure function of
@@ -42,7 +67,7 @@ def embed_texts_sync(texts: list[str]) -> list[list[float]]:
     if missing:
         if len(_memo) + len(missing) > _MEMO_MAX:
             _memo.clear()
-        for text, vec in zip(missing, _model().embed(missing, batch_size=64), strict=True):
+        for text, vec in zip(missing, _loaded_model().embed(missing, batch_size=64), strict=True):
             _memo[text] = vec.tolist()
     return [_memo[t] for t in texts]
 

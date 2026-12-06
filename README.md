@@ -163,7 +163,9 @@ More in [docs/harness.md](docs/harness.md).
 - **Rotation with reuse detection.** `HINCRBY used 1` is atomic. If the result is 1, the token
   is good, and a new pair is issued in the same family with the role re-read from the
   database. If the result is greater than 1, someone has replayed an old token, so **the whole
-  family is revoked**. A stolen refresh token works once, at most.
+  family is revoked**. A stolen refresh token works once, at most. A replay within 10 seconds is
+  treated as a race between two requests or two tabs, not as theft; see
+  [docs/auth.md](docs/auth.md).
 - **Logout.** It puts the access token's `jti` on a denylist until it expires, then revokes the
   family.
 - **Browser and API clients.** The browser uses httpOnly, SameSite=Lax cookies plus a

@@ -29,6 +29,7 @@ import functools
 import logging
 import math
 import re
+import time
 
 from pydantic import BaseModel
 
@@ -167,6 +168,29 @@ def _load_cross_encoder():
     return TextCrossEncoder(model_name=settings.RERANK_MODEL)
 
 
+# functools.cache does not cache exceptions, so a missing model would be
+# re-downloaded (and re-warned) on every request. Remember the failure.
+MODEL_RETRY_S = 600
+_ce_failed_at: float | None = None
+
+
+class CrossEncoderUnavailable(RuntimeError):
+    """The cross-encoder failed to load recently; not retried yet."""
+
+
+def _cross_encoder():
+    global _ce_failed_at
+    if _ce_failed_at is not None and time.monotonic() - _ce_failed_at < MODEL_RETRY_S:
+        raise CrossEncoderUnavailable("cross-encoder unavailable (cached failure)")
+    try:
+        model = _load_cross_encoder()
+    except Exception:
+        _ce_failed_at = time.monotonic()
+        raise
+    _ce_failed_at = None
+    return model
+
+
 def _rerank_text(p: Product) -> str:
     """What the cross-encoder reads for a course: title first, then the
     description and tags. Truncated: MiniLM sees at most 512 tokens anyway."""
@@ -175,7 +199,7 @@ def _rerank_text(p: Product) -> str:
 
 
 def _neural_scores(query: str, candidates: list[Product]) -> list[float]:
-    model = _load_cross_encoder()
+    model = _cross_encoder()
     return [float(x) for x in model.rerank(query, [_rerank_text(p) for p in candidates])]
 
 
@@ -214,6 +238,8 @@ async def rerank(query: str, candidates: list[Product], top_k: int,
             scored = [(r + 10.0 * bonus[id(p)], p) for r, p in zip(raw, candidates)]
             scored = _order(scored, candidates)[:top_k]
             return [p for _, p in scored], [s for s, _ in scored], "cross_encoder"
+        except CrossEncoderUnavailable:
+            mode = "heuristic"                  # already warned when it first failed
         except Exception as exc:
             log.warning("rerank: cross-encoder unavailable (%s); using heuristic", exc)
             mode = "heuristic"

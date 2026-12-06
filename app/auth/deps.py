@@ -37,7 +37,7 @@ from app.auth.security import (
     cookie_kwargs,
     set_auth_cookies,
 )
-from app.auth.tokens import InvalidToken, Principal, decode_access, is_denied, rotate
+from app.auth.tokens import InvalidToken, Principal, TokenRace, decode_access, is_denied, rotate
 from app.cache import get_redis
 from app.db.models import User
 from app.db.session import session_scope
@@ -46,6 +46,12 @@ from fastapi import Depends, HTTPException, Request, status
 log = logging.getLogger("auth")
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
+
+
+def _may_rotate(path: str) -> bool:
+    """Static files and telemetry beacons never spend a refresh token: they fire
+    alongside page navigations, and racing them for the rotation is pointless."""
+    return not (path.startswith("/static/") or path == "/api/events")
 
 
 async def _verify(token: str | None) -> Principal | None:
@@ -77,10 +83,12 @@ async def identity_middleware(request: Request, call_next):
         request.state.auth_scheme = "cookie"
         principal = await _verify(request.cookies.get(ACCESS_COOKIE))
         refresh = request.cookies.get(REFRESH_COOKIE)
-        if principal is None and refresh:
+        if principal is None and refresh and _may_rotate(request.url.path):
             try:
                 access, refresh_new, principal = await rotate(refresh)
                 new_pair = (access, refresh_new)
+            except TokenRace:                  # the concurrent winner sets cookies
+                pass
             except InvalidToken:
                 clear = True
             except RedisError as exc:          # fail closed: stay anonymous
