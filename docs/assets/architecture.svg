@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1010" width="1200" height="1010" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">SmartReco — system architecture</title>
+  <desc id="d">Clients call a FastAPI app with middleware and dependency-injected sessions, auth and rate limits. Behind it: a deterministic recommendation pipeline, a harnessed chat agent, and a hybrid RAG layer with cross-encoder re-ranking. Postgres with pgvector and Redis hold state. OpenTelemetry, Jaeger and Langfuse observe it.</desc>
+  <style>
+    .bg{fill:#ffffff}
+    .ink{fill:#1f2937}.mute{fill:#4b5563}
+    .h{font-size:15px;font-weight:700}.b{font-size:13px}.s{font-size:11.5px}
+    .app{fill:#eff6ff;stroke:#2563eb}.ai{fill:#f5f3ff;stroke:#7c3aed}
+    .data{fill:#ecfdf5;stroke:#059669}.obs{fill:#fffbeb;stroke:#d97706;stroke-dasharray:6 4}
+    .cli{fill:#f9fafb;stroke:#6b7280}.inner{fill:#ffffff;stroke-opacity:.6}
+    .chip{fill:#dbeafe;stroke:none}.chiptx{font-size:12px;fill:#1e3a8a;font-weight:600}
+    .ln{stroke:#6b7280;stroke-width:1.6;fill:none}.dash{stroke-dasharray:5 4}
+    .ah{fill:#6b7280}
+    rect{stroke-width:1.5}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#0b1020}.ink{fill:#e5e7eb}.mute{fill:#9ca3af}
+      .app{fill:#0f1e3d}.ai{fill:#1e1636}.data{fill:#0b2a22}.obs{fill:#2a1f08}.cli{fill:#111827}
+      .inner{fill:#0b1020}.chip{fill:#1e3a8a}.chiptx{fill:#dbeafe}
+      .ln{stroke:#9ca3af}.ah{fill:#9ca3af}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="1010" stroke="none"/>
+
+  <text class="ink" x="40" y="36" font-size="20" font-weight="700">SmartReco — Enterprise AI Recommendation Platform</text>
+  <text class="mute b" x="40" y="56">One FastAPI process · Postgres (relational + full-text + vectors) · Redis (sessions, limits, budgets) · opt-in observability</text>
+
+  <!-- Clients -->
+  <rect class="cli" x="40" y="74" width="540" height="56" rx="10"/>
+  <text class="ink h" x="58" y="98">Browser — Jinja2 pages</text>
+  <text class="mute s" x="58" y="118">httpOnly access/refresh cookies · CSRF token · tracker.js behaviour events (batched, sendBeacon)</text>
+  <rect class="cli" x="620" y="74" width="540" height="56" rx="10"/>
+  <text class="ink h" x="638" y="98">API clients</text>
+  <text class="mute s" x="638" y="118">Authorization: Bearer &lt;JWT&gt; · same routes, same dependencies</text>
+  <path class="ln" d="M310,130 V150" marker-end="url(#a)"/>
+  <path class="ln" d="M890,130 V150" marker-end="url(#a)"/>
+
+  <!-- FastAPI -->
+  <rect class="app" x="40" y="152" width="1120" height="170" rx="12"/>
+  <text class="ink h" x="58" y="176">FastAPI — app/main.py</text>
+  <rect class="inner app" x="58" y="186" width="1084" height="38" rx="7"/>
+  <text class="ink b" x="72" y="210"><tspan font-weight="700">Middleware</tspan>  OTel request span → identity (anonymous sid + silent JWT refresh) → CSRF double-submit → Prometheus latency</text>
+  <rect class="inner app" x="58" y="232" width="1084" height="38" rx="7"/>
+  <text class="ink b" x="72" y="256"><tspan font-weight="700">Depends()</tspan>  get_db → pooled AsyncSession (pool 10 + overflow 20, pre-ping)  ·  get_current_user / optional_user  ·  require_role("admin")  ·  rate_limit(name, n, window)</text>
+  <g>
+    <rect class="chip" x="58"  y="282" width="70"  height="26" rx="13"/><text class="chiptx" x="93"  y="300" text-anchor="middle">/auth</text>
+    <rect class="chip" x="136" y="282" width="84"  height="26" rx="13"/><text class="chiptx" x="178" y="300" text-anchor="middle">/catalog</text>
+    <rect class="chip" x="228" y="282" width="102" height="26" rx="13"/><text class="chiptx" x="279" y="300" text-anchor="middle">/api/events</text>
+    <rect class="chip" x="338" y="282" width="150" height="26" rx="13"/><text class="chiptx" x="413" y="300" text-anchor="middle">/recommendations</text>
+    <rect class="chip" x="496" y="282" width="66"  height="26" rx="13"/><text class="chiptx" x="529" y="300" text-anchor="middle">/chat</text>
+    <rect class="chip" x="570" y="282" width="74"  height="26" rx="13"/><text class="chiptx" x="607" y="300" text-anchor="middle">/admin</text>
+    <rect class="chip" x="652" y="282" width="150" height="26" rx="13"/><text class="chiptx" x="727" y="300" text-anchor="middle">/admin/approvals</text>
+    <rect class="chip" x="810" y="282" width="84"  height="26" rx="13"/><text class="chiptx" x="852" y="300" text-anchor="middle">/metrics</text>
+    <rect class="chip" x="902" y="282" width="84"  height="26" rx="13"/><text class="chiptx" x="944" y="300" text-anchor="middle">/healthz</text>
+  </g>
+  <path class="ln" d="M220,322 V350" marker-end="url(#a)"/>
+  <path class="ln" d="M600,322 V350" marker-end="url(#a)"/>
+
+  <!-- Recommendation pipeline -->
+  <rect class="ai" x="40" y="352" width="360" height="214" rx="12"/>
+  <text class="ink h" x="58" y="376">Recommendation pipeline</text>
+  <text class="mute s" x="58" y="394">plain async function — linear, so no graph framework</text>
+  <text class="ink b" x="58" y="420">1  events → dual-horizon interest model</text>
+  <text class="ink b" x="58" y="442">2  trigger planner — gates every LLM call</text>
+  <text class="ink b" x="58" y="464">3  retrieve → app.rag.search()</text>
+  <text class="ink b" x="58" y="486">4  fusion rank (behaviour + relevance)</text>
+  <text class="ink b" x="58" y="508">5  generate — LLM, or template if no key</text>
+  <text class="ink b" x="58" y="530">6  validate — every id must be retrieved</text>
+  <text class="ink b" x="58" y="552">7  store → recommendations, agent_runs</text>
+
+  <!-- Harness + agent -->
+  <rect class="ai" x="420" y="352" width="360" height="214" rx="12"/>
+  <text class="ink h" x="438" y="376">Harness  +  chat agent</text>
+  <text class="mute s" x="438" y="394">LangChain create_agent · LangGraph state machine</text>
+  <text class="ink s" x="438" y="416">input guardrails → PII redact → token/cost budget</text>
+  <text class="ink s" x="438" y="434">→ model/tool call limits → tool retry</text>
+  <text class="ink s" x="438" y="452">→ human-in-the-loop interrupt → output grounding</text>
+  <rect class="inner ai" x="438" y="466" width="324" height="86" rx="8"/>
+  <text class="ink b" x="452" y="488" font-weight="700">Agent loop</text>
+  <text class="ink s" x="452" y="508">think → call typed tool (Pydantic in/out,</text>
+  <text class="ink s" x="452" y="525">role-gated) → observe → repeat until done</text>
+  <text class="mute s" x="452" y="542">prompts: versioned registry  name@v1</text>
+
+  <!-- RAG -->
+  <rect class="ai" x="800" y="352" width="360" height="214" rx="12"/>
+  <text class="ink h" x="818" y="376">Hybrid RAG — app/rag</text>
+  <rect class="inner ai" x="818" y="388" width="158" height="44" rx="7"/>
+  <text class="ink s" x="828" y="406">lexical: tsvector</text>
+  <text class="mute s" x="828" y="423">websearch · top 30</text>
+  <rect class="inner ai" x="984" y="388" width="158" height="44" rx="7"/>
+  <text class="ink s" x="994" y="406">vector: pgvector HNSW</text>
+  <text class="mute s" x="994" y="423">cosine · top 30</text>
+  <path class="ln" d="M897,432 L960,450" marker-end="url(#a)"/>
+  <path class="ln" d="M1063,432 L1000,450" marker-end="url(#a)"/>
+  <text class="ink b" x="980" y="468" text-anchor="middle">RRF fusion (k = 60) → top 20</text>
+  <path class="ln" d="M980,476 V490" marker-end="url(#a)"/>
+  <text class="ink b" x="980" y="506" text-anchor="middle" font-weight="700">cross-encoder re-rank</text>
+  <text class="mute s" x="980" y="522" text-anchor="middle">ms-marco-MiniLM-L-6 · ONNX · CPU</text>
+  <path class="ln" d="M980,528 V540" marker-end="url(#a)"/>
+  <text class="ink b" x="980" y="556" text-anchor="middle">top-k · ids ⊆ catalog (grounding)</text>
+
+  <path class="ln" d="M780,480 H798" marker-end="url(#a)"/>
+
+  <!-- second tier -->
+  <rect class="ai" x="40" y="596" width="360" height="104" rx="12"/>
+  <text class="ink h" x="58" y="620">Scheduler — APScheduler</text>
+  <text class="ink s" x="58" y="642">each job wrapped in a Redis job_lock</text>
+  <text class="ink s" x="58" y="662">daily digest · weekly re-engagement</text>
+  <text class="ink s" x="58" y="682">re-engage → approvals queue → admin → mail</text>
+
+  <rect class="ai" x="420" y="596" width="360" height="104" rx="12"/>
+  <text class="ink h" x="438" y="620">LLM gateway — harness.llm.complete()</text>
+  <text class="ink s" x="438" y="642">primary (OpenAI-compatible, Groq) → local Ollama</text>
+  <text class="ink s" x="438" y="662">→ deterministic template.  timeout · retry+jitter</text>
+  <text class="ink s" x="438" y="682">circuit breaker · schema repair · tokens + cost</text>
+
+  <rect class="ai" x="800" y="596" width="360" height="104" rx="12"/>
+  <text class="ink h" x="818" y="620">Embeddings — fastembed</text>
+  <text class="ink s" x="818" y="642">BAAI/bge-small-en-v1.5 · 384-d · ONNX</text>
+  <text class="ink s" x="818" y="662">ingest: product + chunks + vectors, 1 txn</text>
+  <text class="ink s" x="818" y="682">no outbox — one store, nothing to sync</text>
+
+  <path class="ln" d="M220,566 V594" marker-end="url(#a)"/>
+  <path class="ln" d="M600,566 V594" marker-end="url(#a)"/>
+  <path class="ln" d="M980,566 V594" marker-end="url(#a)"/>
+  <path class="ln" d="M330,566 L470,594" marker-end="url(#a)"/>
+
+  <!-- Data -->
+  <rect class="data" x="40" y="732" width="740" height="112" rx="12"/>
+  <text class="ink h" x="58" y="756">PostgreSQL 16 + pgvector  ·  Alembic migrations</text>
+  <text class="ink s" x="58" y="778">users · user_profiles · products (+ search_tsv GIN) · chunks (vector(384) HNSW) · events</text>
+  <text class="ink s" x="58" y="798">recommendations · agent_runs · llm_call_log · pending_approvals · digest_log · settings</text>
+  <text class="ink s" x="58" y="818">LangGraph checkpoints (AsyncPostgresSaver) · langfuse database (llmobs profile)</text>
+  <text class="mute s" x="58" y="836">SQLAlchemy 2 async · psycopg3 · explicit pool · one session per request via Depends</text>
+
+  <rect class="data" x="800" y="732" width="360" height="112" rx="12"/>
+  <text class="ink h" x="818" y="756">Redis 7</text>
+  <text class="ink s" x="818" y="778">refresh-token families + reuse tombstones</text>
+  <text class="ink s" x="818" y="798">access-token denylist · rate-limit windows</text>
+  <text class="ink s" x="818" y="818">daily token budgets · scheduler job locks</text>
+  <text class="mute s" x="818" y="836">auth fails closed · limits fail open</text>
+
+  <path class="ln" d="M220,700 V730" marker-end="url(#a)"/>
+  <path class="ln" d="M600,700 V730" marker-end="url(#a)"/>
+  <path class="ln" d="M820,700 L762,730" marker-end="url(#a)"/>
+
+  <!-- Observability -->
+  <rect class="obs" x="40" y="874" width="1120" height="112" rx="12"/>
+  <text class="ink h" x="58" y="898">Observability — opt-in compose profiles</text>
+  <text class="ink b" x="58" y="924"><tspan font-weight="700">obs</tspan>   OTel SDK (FastAPI · SQLAlchemy · httpx · Redis) → OTLP → Collector → Jaeger   ·   /metrics → Prometheus format</text>
+  <text class="ink b" x="58" y="948"><tspan font-weight="700">llmobs</tspan>   Langfuse v3 (web, worker, ClickHouse, MinIO): LLM generations, prompt version, tokens, cost, scores, golden-set dataset runs</text>
+  <text class="mute s" x="58" y="972">One trace id across both · no exporter configured → tracing is a no-op · LLM spans go to Langfuse only, infra spans to Jaeger only</text>
+  <path class="ln dash" d="M1160,240 C1194,420 1194,780 1160,930" marker-end="url(#a)"/>
+</svg>

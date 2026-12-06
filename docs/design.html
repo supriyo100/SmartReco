@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartReco — Design</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1f2937; --mute:#4b5563; --line:#e5e7eb; --card:#f9fafb;
+    --app:#2563eb; --ai:#7c3aed; --data:#059669; --obs:#d97706; --code:#f3f4f6;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0b1020; --fg:#e5e7eb; --mute:#9ca3af; --line:#1f2937; --card:#111827; --code:#111827; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:16px/1.6 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{display:grid;grid-template-columns:230px minmax(0,1fr);gap:48px;max-width:1240px;margin:0 auto;padding:40px 28px 80px}
+  nav{position:sticky;top:24px;align-self:start;font-size:14px}
+  nav a{display:block;color:var(--mute);text-decoration:none;padding:4px 0;border-left:2px solid var(--line);padding-left:12px}
+  nav a:hover{color:var(--fg);border-color:var(--app)}
+  nav .t{font-weight:700;color:var(--fg);margin-bottom:10px;display:block}
+  main{min-width:0}
+  h1{font-size:34px;line-height:1.2;margin:0 0 8px}
+  h2{font-size:23px;margin:56px 0 12px;padding-top:8px;border-top:1px solid var(--line)}
+  h3{font-size:17px;margin:28px 0 8px}
+  p,li{max-width:76ch}
+  .lede{font-size:18px;color:var(--mute);max-width:72ch}
+  .status{display:inline-block;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;
+          background:color-mix(in srgb,var(--obs) 15%,transparent);color:var(--obs);margin:12px 0 4px}
+  figure{margin:24px 0}
+  figure img{width:100%;height:auto;border:1px solid var(--line);border-radius:12px}
+  figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+  table{border-collapse:collapse;width:100%;font-size:14.5px;margin:12px 0}
+  th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{font-weight:700;background:var(--card)}
+  code{font:13.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+  pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;font-size:13.5px;line-height:1.5}
+  pre code{background:none;padding:0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:16px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;border-top:3px solid var(--c,var(--app))}
+  .card b{display:block;margin-bottom:4px}
+  .card span{font-size:14px;color:var(--mute)}
+  .tag{font-size:12px;font-weight:700;letter-spacing:.02em;text-transform:uppercase}
+  @media (max-width:860px){.wrap{grid-template-columns:1fr}nav{position:static}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <span class="t">SmartReco design</span>
+  <a href="#why">Why this exists</a>
+  <a href="#arch">Architecture</a>
+  <a href="#flow">How a request flows</a>
+  <a href="#data">Data layer</a>
+  <a href="#auth">Auth &amp; sessions</a>
+  <a href="#rag">Hybrid RAG</a>
+  <a href="#harness">Harness &amp; agent</a>
+  <a href="#obs">Observability</a>
+  <a href="#eval">Evaluation</a>
+  <a href="#ci">CI</a>
+  <a href="#deploy">Deployment</a>
+  <a href="#decisions">Design decisions</a>
+  <a href="#scope">Scope</a>
+</nav>
+
+<main>
+<h1>SmartReco — Enterprise AI Recommendation Platform</h1>
+<p class="lede">A recommendation system that watches what a learner actually does, retrieves grounded
+candidates with hybrid search and a cross-encoder, and calls an LLM only when cheap deterministic
+code says behaviour has materially changed. Everything runs locally with one command.</p>
+<span class="status">Target design · implementation in progress on <code>dev</code></span>
+
+<h2 id="why">Why this exists</h2>
+<p>SmartReco started as a hackathon submission. This design turns it into a reference implementation
+of the parts an enterprise AI system needs, each one small enough to read and real enough to run:
+authentication and sessions, a pooled relational database that also does full-text and vector
+search, retrieval with re-ranking, an agent <em>harness</em> that constrains what the model can do,
+tracing and LLM observability, and an evaluation gate that fails CI on a quality regression.</p>
+<div class="grid">
+  <div class="card" style="--c:var(--app)"><b>Behaviour drives it</b><span>Clicks, searches and dwell time feed an interest model. A recommendation is never just a popularity list.</span></div>
+  <div class="card" style="--c:var(--ai)"><b>Grounded by construction</b><span>Every course the model names must have come from retrieval. A validator removes anything else.</span></div>
+  <div class="card" style="--c:var(--data)"><b>Efficient by design</b><span>A deterministic planner decides when an LLM call is worth making. With no key, everything still works.</span></div>
+  <div class="card" style="--c:var(--obs)"><b>Measured, not asserted</b><span>Each README number comes from <code>make eval</code>, and CI enforces floors on them.</span></div>
+</div>
+
+<h2 id="arch">Architecture</h2>
+<figure>
+  <img src="assets/architecture.svg" alt="SmartReco architecture: clients, FastAPI with middleware and dependencies, the recommendation pipeline, the harnessed chat agent, hybrid RAG, the LLM gateway, embeddings, the scheduler, Postgres with pgvector, Redis, and the observability profiles">
+  <figcaption>Blue: web layer. Violet: AI layer. Green: state. Amber (dashed): opt-in observability.</figcaption>
+</figure>
+<table>
+  <tr><th>Compose profile</th><th>Services</th><th>When</th></tr>
+  <tr><td><em>(none)</em> — <code>make up</code></td><td>app, postgres (pgvector), redis</td><td>Always. Light enough for a laptop.</td></tr>
+  <tr><td><code>obs</code> — <code>make up-obs</code></td><td>+ otel-collector, jaeger</td><td>To see request, SQL and Redis spans.</td></tr>
+  <tr><td><code>llmobs</code> — <code>make up-full</code></td><td>+ langfuse-web, langfuse-worker, clickhouse, minio</td><td>To see LLM traces, cost and eval runs. Needs about 4–6 GB of RAM.</td></tr>
+</table>
+
+<h2 id="flow">How a request flows</h2>
+<h3>Recommendations</h3>
+<ol>
+  <li><code>tracker.js</code> batches behaviour events to <code>POST /api/events</code>, which returns 202 and enqueues them. A batch writer persists them.</li>
+  <li>The interest model folds the events into short- and long-horizon interest vectors.</li>
+  <li>The <strong>trigger planner</strong> compares a fingerprint of those interests with the last run. If nothing material changed, no LLM is called and cached recommendations are served.</li>
+  <li>Otherwise the pipeline calls <code>app.rag.search()</code>, ranks by behaviour and relevance, asks the LLM gateway for explanations (or uses a template), validates that every id was retrieved, and stores the run.</li>
+</ol>
+<h3>Chat</h3>
+<ol>
+  <li><code>POST /chat</code> passes <code>get_current_user</code>, <code>rate_limit("chat", 20, 60)</code> and CSRF.</li>
+  <li>The harness middleware runs in order: input guardrails, PII redaction, budget check, call limits.</li>
+  <li>The agent loop calls typed tools. <code>search_courses</code> uses the same hybrid search plus cross-encoder. Profile updates pause for human approval.</li>
+  <li>Output grounding removes any course id that this turn did not retrieve. The trace lands in Jaeger and Langfuse.</li>
+</ol>
+
+<h2 id="data">Data layer</h2>
+<ul>
+  <li><strong>PostgreSQL 16 + pgvector</strong> holds relational data, full text (<code>products.search_tsv</code>, a generated tsvector with a GIN index) and vectors (<code>chunks.embedding vector(384)</code> with an HNSW index) in one store.</li>
+  <li><strong>SQLAlchemy 2 async</strong> on psycopg3. The pool is explicit, all values come from settings:</li>
+</ul>
+<pre><code>engine = create_async_engine(url, pool_size=10, max_overflow=20,
+                             pool_timeout=30, pool_recycle=1800, pool_pre_ping=True)
+
+async def get_db() -&gt; AsyncIterator[AsyncSession]:
+    async with async_session() as s:
+        try:
+            yield s
+            await s.commit()
+        except Exception:
+            await s.rollback()
+            raise
+
+@router.get("/catalog")
+async def catalog(db: AsyncSession = Depends(get_db)): ...</code></pre>
+<ul>
+  <li>Each request gets exactly one session through <code>Depends(get_db)</code>, and tests swap it with <code>app.dependency_overrides</code>. Background jobs use <code>session_scope()</code>.</li>
+  <li><strong>Alembic</strong> owns the schema. The LangGraph checkpointer creates its own tables, and Alembic ignores them.</li>
+</ul>
+
+<h2 id="auth">Auth &amp; sessions</h2>
+<table>
+  <tr><th>Piece</th><th>Design</th></tr>
+  <tr><td>Access token</td><td>JWT (HS256), 15 min. Claims: <code>sub</code>, <code>role</code>, <code>jti</code>, <code>exp</code>. Decoding it needs no DB lookup.</td></tr>
+  <tr><td>Refresh token</td><td>Opaque, 7 days, stored in Redis with a <em>family</em> id. Every refresh rotates it. Presenting a token that was already used revokes the whole family, which detects theft.</td></tr>
+  <tr><td>Logout</td><td>Revokes the family, and adds the access token's <code>jti</code> to a denylist until it expires.</td></tr>
+  <tr><td>Transport</td><td>The browser gets httpOnly, SameSite=Lax cookies plus a double-submit CSRF token. API clients send <code>Authorization: Bearer</code>.</td></tr>
+  <tr><td>Authorisation</td><td><code>require_role("admin")</code> applied once on the admin router. Tools also declare <code>allowed_roles</code>.</td></tr>
+  <tr><td>Failure policy</td><td>If Redis is down, login and refresh fail closed (503), while rate limits and budgets fail open, with a log entry.</td></tr>
+</table>
+
+<h2 id="rag">Hybrid RAG with a cross-encoder</h2>
+<pre><code>query ─┬─ lexical  tsvector · websearch_to_tsquery   → top 30 ─┐
+       └─ vector   pgvector cosine over chunk vectors  → top 30 ─┴─ RRF (k=60) → top 20
+            → cross-encoder (ms-marco-MiniLM-L-6-v2, ONNX, CPU) → top k
+            → grounding: ids ⊆ catalog → context builder</code></pre>
+<p><strong>Why two stages.</strong> Fusion merges two rankings without ever reading the query and the
+document together, so it is good for recall. A cross-encoder scores each (query, document) pair
+jointly, so it is good for precision, and it is cheap on 20 candidates. Embeddings
+(<code>bge-small-en-v1.5</code>, 384-d) and the cross-encoder both run locally through fastembed:
+no GPU, no torch and no API key, so CI is deterministic.</p>
+<p><code>RERANK_MODE</code> is one of <code>fusion</code>, <code>heuristic</code>, <code>cross_encoder</code> (the default) or <code>llm</code>. If the
+model files are missing, <code>cross_encoder</code> falls back to <code>heuristic</code> instead of failing.</p>
+
+<h2 id="harness">Harness &amp; agent</h2>
+<p>The model reasons. The <em>harness</em> decides what it is allowed to do, how long it may take, what
+it costs and whether a human must sign off. It is built from the chat agent's middleware stack, not
+a hand-written loop.</p>
+<pre><code>+--------------------------------------+
+|              HARNESS                 |      prompts.py · tools.py · budget.py
+|  Prompt Builder · Tool Registry      |      guardrails.py · llm.py · approvals
+|  Pydantic Validation · Auth          |
+|  Memory & RAG · Timeout / Retry      |
+|  Token & Cost Limits · Tracing       |
+|  Guardrails · Human Approval         |
+|  State Machine · Tool Execution      |
++------------------+-------------------+
+                   v
+        +----------------------+
+        |        AGENT         |   create_agent (LangGraph)
+        | think → call tool →  |   bounded by call limits
+        | observe → repeat     |   and the token budget
+        +----------------------+</code></pre>
+<table>
+  <tr><th>Harness concern</th><th>Where it lives</th><th>What it does</th></tr>
+  <tr><td>Prompt builder</td><td><code>harness/prompts.py</code></td><td>Versioned templates (<code>name@v1</code>). The version is stamped on every trace.</td></tr>
+  <tr><td>Tool registry &amp; execution</td><td><code>harness/tools.py</code></td><td><code>typed_tool</code>: Pydantic args and result models, role gating. A validation error goes back to the model as an observation.</td></tr>
+  <tr><td>Pydantic validation</td><td><code>harness/llm.py</code></td><td>Structured output parsed into a model, with one repair retry.</td></tr>
+  <tr><td>Authentication</td><td><code>app/auth</code></td><td>The <code>Principal</code> reaches every tool call.</td></tr>
+  <tr><td>Memory &amp; RAG</td><td><code>app/rag</code>, Postgres checkpointer</td><td>Grounded retrieval. Conversation state survives restarts.</td></tr>
+  <tr><td>Timeout / retry</td><td><code>harness/llm.py</code></td><td>Per-call timeout, exponential backoff with jitter, a circuit breaker per provider, and fallback to a template.</td></tr>
+  <tr><td>Token &amp; cost limits</td><td><code>harness/budget.py</code></td><td>Per-request <code>max_tokens</code> and a daily per-user budget (50k tokens) in Redis.</td></tr>
+  <tr><td>Logging &amp; tracing</td><td><code>observability.py</code></td><td>OTel spans, Langfuse generations, the <code>llm_call_log</code> table.</td></tr>
+  <tr><td>Safety &amp; guardrails</td><td><code>harness/guardrails.py</code></td><td>Input: length cap, injection patterns, PII redaction. Output: grounding and schema validity.</td></tr>
+  <tr><td>Human approval</td><td>HITL middleware + <code>app/approvals</code></td><td>Agent profile edits pause with <code>interrupt()</code>. Outbound re-engagement emails wait in an admin queue.</td></tr>
+  <tr><td>State machine</td><td>chat agent graph</td><td>LangGraph for the chat agent, where the model chooses the path. The recommendation pipeline stays a plain function because it is linear.</td></tr>
+</table>
+
+<h2 id="obs">Observability</h2>
+<ul>
+  <li><strong>OpenTelemetry</strong> auto-instruments FastAPI, SQLAlchemy, httpx and Redis. Spans go OTLP → Collector → <strong>Jaeger</strong>. Log lines carry the trace id.</li>
+  <li><strong>Langfuse v3</strong>, self-hosted, receives LLM generations with prompt version, tokens, cost, latency, user and session. Golden-set runs are recorded as dataset runs with scores.</li>
+  <li><strong>No duplicates:</strong> infra spans go only to Jaeger and LLM spans only to Langfuse, joined by one trace id.</li>
+  <li><code>/metrics</code> exposes request latency, LLM tokens and cost, budget rejections and re-rank latency in Prometheus format.</li>
+  <li>With no exporter configured, tracing is a no-op. Observability can never fail a request.</li>
+</ul>
+
+<h2 id="eval">Evaluation</h2>
+<ul>
+  <li>The <strong>golden set</strong> has about 40 queries over a 150-course synthetic catalog, with relevance graded 0–3. Tags: exact title, paraphrase, skill gap, level-constrained, out-of-domain.</li>
+  <li><strong>Systems compared:</strong> lexical only, vector only, hybrid + fusion, hybrid + heuristic, hybrid + cross-encoder.</li>
+  <li><strong>Metrics:</strong> Recall@3/@5, nDCG@3/@5, MRR, out-of-domain precision, p50 latency.</li>
+  <li><strong>Gate:</strong> <code>make eval-check</code> exits non-zero when a metric falls below the floor in <code>thresholds.json</code>. The persona-replay evaluation from the hackathon also runs.</li>
+  <li>The original 12-course catalog is still loadable (<code>CATALOG=original</code>) and is scored on a small separate golden file that is reported but not gated.</li>
+</ul>
+
+<h2 id="ci">CI</h2>
+<p>GitHub Actions run <code>lint</code> (ruff) → <code>test</code> (pytest against Postgres + Redis service containers) →
+<code>eval</code> (golden gate, results table in the job summary, JSON artifact) → <code>docker</code> (build). No API key is required.</p>
+
+<h2 id="deploy">Deployment</h2>
+<p>The repo, the docs and a generated demo video are the deliverable. There is no hosted instance:
+a public URL costs money every month and exposes the LLM key to abuse. Vercel does not fit, because
+its serverless functions cannot host a scheduler, a local ONNX model or Langfuse. The AWS mapping is
+documented, not applied:</p>
+<table>
+  <tr><th>Compose service</th><th>AWS equivalent</th></tr>
+  <tr><td>app</td><td>ECS Fargate service behind an ALB</td></tr>
+  <tr><td>postgres + pgvector</td><td>RDS for PostgreSQL 16 (pgvector extension)</td></tr>
+  <tr><td>redis</td><td>ElastiCache for Redis</td></tr>
+  <tr><td>otel-collector → jaeger</td><td>ADOT collector → X-Ray, or Jaeger on ECS</td></tr>
+  <tr><td>langfuse</td><td>Langfuse on ECS, or Langfuse Cloud</td></tr>
+  <tr><td>.env secrets</td><td>Secrets Manager, injected as task env</td></tr>
+</table>
+
+<h2 id="decisions">Design decisions</h2>
+<table>
+  <tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr>
+  <tr><td>One Postgres for rows, text and vectors</td><td>Product, chunks and embeddings commit in one transaction, so the outbox pattern needed for Chroma goes away.</td><td>A dedicated vector DB would scale further. Not needed at catalog scale.</td></tr>
+  <tr><td>Recommendation pipeline is not LangGraph</td><td>It is linear, with no branching, cycles or pause. A framework adds indirection for nothing.</td><td>Two styles in one repo, deliberately, and each is explained.</td></tr>
+  <tr><td>Local ONNX models</td><td>Free and deterministic, so CI needs no key.</td><td>Smaller models than a hosted embedding API.</td></tr>
+  <tr><td>Deterministic planner gates the LLM</td><td>Most behaviour changes don't warrant new recommendations.</td><td>Threshold tuning, covered by the ablation in the evaluation.</td></tr>
+  <tr><td>Synthetic catalog for evaluation</td><td>150 items let re-ranking differences show, and no third-party content is used.</td><td>Synthetic text is cleaner than real catalogs, as the README states.</td></tr>
+  <tr><td>Observability in opt-in profiles</td><td>The core demo stays light.</td><td>Langfuse screenshots need the full profile.</td></tr>
+</table>
+
+<h2 id="scope">Scope</h2>
+<p><strong>In:</strong> everything above, plus a README with SVG diagrams and a generated demo video.<br>
+<strong>Out:</strong> a hosted deployment, Kubernetes, Terraform, SSO, multi-tenancy, a SPA, fine-tuning.<br>
+<strong>Would count as failure:</strong> the stack doesn't start on a fresh clone with one command and no paid keys;
+a README number that <code>make eval</code> cannot reproduce; abstractions without a story.</p>
+<p style="color:var(--mute);font-size:14px">Source of truth: <code>docs/superpowers/specs/2026-12-06-enterprise-upgrade-design.md</code> ·
+plan: <code>docs/superpowers/plans/2026-12-06-enterprise-upgrade.md</code></p>
+</main>
+</div>
+</body>
+</html>
