@@ -462,8 +462,9 @@ def main() -> None:
         old.unlink()
     courses = build()
     for r in courses:
-        (OUT / f"{r['slug']}.json").write_text(
-            json.dumps(r, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # newline="\n": byte-identical output on Windows and Linux.
+        with open(OUT / f"{r['slug']}.json", "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(r, ensure_ascii=False, indent=2) + "\n")
     print(f"wrote {len(courses)} courses to {OUT}/")
 
 
