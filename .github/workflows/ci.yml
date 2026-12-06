@@ -1,0 +1,115 @@
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+  # Must match app/config.py RAG_EMBED_MODEL / RERANK_MODEL: the cache key.
+  EMBED_MODEL: BAAI/bge-small-en-v1.5
+  RERANK_MODEL: Xenova/ms-marco-MiniLM-L-6-v2
+  FASTEMBED_CACHE_PATH: /home/runner/.cache/fastembed
+  ENV: test
+  SCHEDULER_ENABLED: "false"
+  DATABASE_URL: postgresql+psycopg://smartreco:smartreco@localhost:5432/smartreco_test
+  TEST_DATABASE_URL: postgresql+psycopg://smartreco:smartreco@localhost:5432/smartreco_test
+  REDIS_URL: redis://localhost:6379/0
+  SECRET_KEY: ci-only-not-a-secret-0123456789abcdef
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --extra dev --frozen
+      - run: uv run ruff check app evals tests
+
+  test:
+    runs-on: ubuntu-latest
+    services: &services
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: smartreco
+          POSTGRES_PASSWORD: smartreco
+          POSTGRES_DB: smartreco_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U smartreco -d smartreco_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.FASTEMBED_CACHE_PATH }}
+          key: fastembed-${{ env.EMBED_MODEL }}-${{ env.RERANK_MODEL }}
+      - run: uv sync --extra dev --frozen
+      - run: uv run python -m app.rag.embed --warm
+      - run: uv run alembic upgrade head
+      - run: uv run pytest -q -p no:warnings
+
+  eval:
+    needs: test
+    runs-on: ubuntu-latest
+    services: *services
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.FASTEMBED_CACHE_PATH }}
+          key: fastembed-${{ env.EMBED_MODEL }}-${{ env.RERANK_MODEL }}
+      - run: uv sync --extra dev --frozen
+      - name: golden set (retrieval) gate
+        run: make eval-check
+      - name: persona (recommendation) gate
+        run: uv run python -m evals.runner --check
+      - name: job summary
+        if: always()
+        run: |
+          if [ -f evals/results/latest.json ]; then
+            echo "## Golden-set retrieval evaluation" >> "$GITHUB_STEP_SUMMARY"
+            uv run python -m evals.golden --results evals/results/latest.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: evals/results/latest.json
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: build (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
