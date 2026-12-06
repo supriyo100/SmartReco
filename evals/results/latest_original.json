@@ -1,0 +1,235 @@
+{
+  "catalog": "original",
+  "queries": 10,
+  "k": 5,
+  "ood_score_floor": -4.0,
+  "systems": {
+    "lexical": {
+      "recall@3": 0.7222,
+      "recall@5": 0.787,
+      "ndcg@3": 0.8738,
+      "ndcg@5": 0.8855,
+      "mrr": 1.0,
+      "ood_precision": 1.0,
+      "false_abstain": 0.0,
+      "p50_ms": 4.2,
+      "ndcg@5_by_tag": {
+        "exact": 0.8103,
+        "level": 1.0,
+        "paraphrase": 0.9216,
+        "skill_gap": 0.9639
+      }
+    },
+    "vector": {
+      "recall@3": 0.787,
+      "recall@5": 0.8704,
+      "ndcg@3": 0.9233,
+      "ndcg@5": 0.9365,
+      "mrr": 1.0,
+      "ood_precision": null,
+      "false_abstain": null,
+      "p50_ms": 191.7,
+      "ndcg@5_by_tag": {
+        "exact": 0.9144,
+        "level": 1.0,
+        "paraphrase": 0.9421,
+        "skill_gap": 0.9448
+      }
+    },
+    "hybrid+fusion": {
+      "recall@3": 0.7222,
+      "recall@5": 0.8426,
+      "ndcg@3": 0.8846,
+      "ndcg@5": 0.9216,
+      "mrr": 1.0,
+      "ood_precision": null,
+      "false_abstain": null,
+      "p50_ms": 63.3,
+      "ndcg@5_by_tag": {
+        "exact": 0.867,
+        "level": 1.0,
+        "paraphrase": 0.9421,
+        "skill_gap": 1.0
+      }
+    },
+    "hybrid+heuristic": {
+      "recall@3": 0.6944,
+      "recall@5": 0.8148,
+      "ndcg@3": 0.8632,
+      "ndcg@5": 0.8934,
+      "mrr": 1.0,
+      "ood_precision": null,
+      "false_abstain": null,
+      "p50_ms": 73.8,
+      "ndcg@5_by_tag": {
+        "exact": 0.8992,
+        "level": 1.0,
+        "paraphrase": 0.8145,
+        "skill_gap": 1.0
+      }
+    },
+    "hybrid+cross_encoder": {
+      "recall@3": 0.75,
+      "recall@5": 0.8519,
+      "ndcg@3": 0.9193,
+      "ndcg@5": 0.9393,
+      "mrr": 1.0,
+      "ood_precision": 1.0,
+      "false_abstain": 0.0,
+      "p50_ms": 2769.1,
+      "ndcg@5_by_tag": {
+        "exact": 0.9504,
+        "level": 1.0,
+        "paraphrase": 0.9421,
+        "skill_gap": 0.8262
+      }
+    }
+  },
+  "cross_encoder_top_score": {
+    "in_domain_min": -1.445,
+    "in_domain_p10": -1.445,
+    "ood_max": -11.098
+  },
+  "rows": [
+    {
+      "id": "or01",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "complete-agentic-ai-bootcamp-langgraph-langchain",
+        "agentic-ai-genai-cloud-bootcamp",
+        "agentic-ai-agentops-bootcamp-3-0",
+        "ultimate-data-science-genai-bootcamp-2-0",
+        "full-stack-genai-agentic-ai-bootcamp"
+      ],
+      "top_score": 9.817
+    },
+    {
+      "id": "or02",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "ultimate-rag-bootcamp",
+        "complete-agentic-ai-bootcamp-langgraph-langchain",
+        "ultimate-data-science-genai-bootcamp-2-0",
+        "full-stack-genai-agentic-ai-bootcamp",
+        "agentic-ai-genai-cloud-bootcamp"
+      ],
+      "top_score": 7.016
+    },
+    {
+      "id": "or03",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "llmops-industry-ready-projects",
+        "end-to-end-production-grade-projects-subscription",
+        "production-ai-llm-engineering",
+        "agentic-ai-agentops-bootcamp-3-0",
+        "ultimate-rag-bootcamp"
+      ],
+      "top_score": 8.117
+    },
+    {
+      "id": "or04",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "generative-ai-for-everyone-professionals-and-leaders",
+        "modern-no-code-ai-route-ai-generalist-to-ai-builder",
+        "agentic-ai-genai-cloud-bootcamp",
+        "full-stack-genai-agentic-ai-bootcamp",
+        "ultimate-data-science-ai-engineering-3-0"
+      ],
+      "top_score": 8.117
+    },
+    {
+      "id": "or05",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "modern-no-code-ai-route-ai-generalist-to-ai-builder",
+        "generative-ai-for-everyone-professionals-and-leaders",
+        "complete-agentic-ai-bootcamp-langgraph-langchain",
+        "agentic-ai-agentops-bootcamp-3-0",
+        "production-ai-llm-engineering"
+      ],
+      "top_score": 7.619
+    },
+    {
+      "id": "or06",
+      "tags": [
+        "level"
+      ],
+      "ranked": [
+        "ultimate-data-science-ai-engineering-3-0",
+        "ultimate-data-science-genai-bootcamp-2-0",
+        "end-to-end-production-grade-projects-subscription",
+        "production-ai-llm-engineering",
+        "modern-no-code-ai-route-ai-generalist-to-ai-builder"
+      ],
+      "top_score": -1.445
+    },
+    {
+      "id": "or07",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "agentic-ai-genai-cloud-bootcamp",
+        "full-stack-genai-agentic-ai-bootcamp",
+        "llmops-industry-ready-projects",
+        "ultimate-data-science-ai-engineering-3-0",
+        "ultimate-data-science-genai-bootcamp-2-0"
+      ],
+      "top_score": 6.849
+    },
+    {
+      "id": "or08",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "production-ai-llm-engineering",
+        "llmops-industry-ready-projects",
+        "full-stack-genai-agentic-ai-bootcamp",
+        "agentic-ai-agentops-bootcamp-3-0",
+        "end-to-end-production-grade-projects-subscription"
+      ],
+      "top_score": 5.88
+    },
+    {
+      "id": "or09",
+      "tags": [
+        "skill_gap"
+      ],
+      "ranked": [
+        "end-to-end-production-grade-projects-subscription",
+        "ultimate-data-science-ai-engineering-3-0",
+        "complete-agentic-ai-bootcamp-langgraph-langchain",
+        "agentic-ai-genai-cloud-bootcamp",
+        "agentic-ai-agentops-bootcamp-3-0"
+      ],
+      "top_score": 1.715
+    },
+    {
+      "id": "or10",
+      "tags": [
+        "ood"
+      ],
+      "ranked": [
+        "end-to-end-production-grade-projects-subscription",
+        "generative-ai-for-everyone-professionals-and-leaders",
+        "agentic-ai-genai-cloud-bootcamp",
+        "modern-no-code-ai-route-ai-generalist-to-ai-builder",
+        "complete-agentic-ai-bootcamp-langgraph-langchain"
+      ],
+      "top_score": -11.098
+    }
+  ]
+}

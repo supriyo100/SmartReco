@@ -1,0 +1,10 @@
+{"id": "or01", "query": "agentic AI bootcamp with LangGraph", "relevant": {"complete-agentic-ai-bootcamp-langgraph-langchain": 3, "agentic-ai-agentops-bootcamp-3-0": 2, "agentic-ai-genai-cloud-bootcamp": 2, "full-stack-genai-agentic-ai-bootcamp": 2}, "tags": ["exact"]}
+{"id": "or02", "query": "RAG bootcamp", "relevant": {"ultimate-rag-bootcamp": 3, "production-ai-llm-engineering": 1, "full-stack-genai-agentic-ai-bootcamp": 1}, "tags": ["exact"]}
+{"id": "or03", "query": "LLMOps projects for industry", "relevant": {"llmops-industry-ready-projects": 3, "end-to-end-production-grade-projects-subscription": 2, "agentic-ai-agentops-bootcamp-3-0": 1}, "tags": ["exact"]}
+{"id": "or04", "query": "generative AI for managers who don't code", "relevant": {"generative-ai-for-everyone-professionals-and-leaders": 3, "modern-no-code-ai-route-ai-generalist-to-ai-builder": 2}, "tags": ["paraphrase"]}
+{"id": "or05", "query": "build AI tools without writing code", "relevant": {"modern-no-code-ai-route-ai-generalist-to-ai-builder": 3, "generative-ai-for-everyone-professionals-and-leaders": 2}, "tags": ["paraphrase"]}
+{"id": "or06", "query": "data science from scratch", "relevant": {"ultimate-data-science-ai-engineering-3-0": 3, "ultimate-data-science-genai-bootcamp-2-0": 3}, "tags": ["level"]}
+{"id": "or07", "query": "deploy generative AI on AWS and Google Cloud", "relevant": {"agentic-ai-genai-cloud-bootcamp": 3, "production-ai-llm-engineering": 1}, "tags": ["paraphrase"]}
+{"id": "or08", "query": "production LLM engineering", "relevant": {"production-ai-llm-engineering": 3, "llmops-industry-ready-projects": 2}, "tags": ["exact"]}
+{"id": "or09", "query": "complete end to end ML projects I can show employers", "relevant": {"end-to-end-production-grade-projects-subscription": 3, "llmops-industry-ready-projects": 1}, "tags": ["skill_gap"]}
+{"id": "or10", "query": "knitting a winter scarf", "relevant": {}, "tags": ["ood"]}

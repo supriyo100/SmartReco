@@ -1,0 +1,711 @@
+{
+  "catalog": "synthetic",
+  "queries": 44,
+  "k": 5,
+  "ood_score_floor": -4.0,
+  "systems": {
+    "lexical": {
+      "recall@3": 0.5616,
+      "recall@5": 0.5996,
+      "ndcg@3": 0.7032,
+      "ndcg@5": 0.6863,
+      "mrr": 0.8077,
+      "ood_precision": 0.4,
+      "false_abstain": 0.0,
+      "p50_ms": 2.7,
+      "ndcg@5_by_tag": {
+        "exact": 0.9188,
+        "level": 0.7446,
+        "paraphrase": 0.6098,
+        "skill_gap": 0.2069
+      }
+    },
+    "vector": {
+      "recall@3": 0.6524,
+      "recall@5": 0.7219,
+      "ndcg@3": 0.8185,
+      "ndcg@5": 0.8095,
+      "mrr": 0.9252,
+      "ood_precision": null,
+      "false_abstain": null,
+      "p50_ms": 99.3,
+      "ndcg@5_by_tag": {
+        "exact": 0.9303,
+        "level": 0.7479,
+        "paraphrase": 0.8494,
+        "skill_gap": 0.4129
+      }
+    },
+    "hybrid+fusion": {
+      "recall@3": 0.6067,
+      "recall@5": 0.6907,
+      "ndcg@3": 0.7504,
+      "ndcg@5": 0.7552,
+      "mrr": 0.8556,
+      "ood_precision": null,
+      "false_abstain": null,
+      "p50_ms": 60.4,
+      "ndcg@5_by_tag": {
+        "exact": 0.9287,
+        "level": 0.7695,
+        "paraphrase": 0.7235,
+        "skill_gap": 0.3498
+      }
+    },
+    "hybrid+heuristic": {
+      "recall@3": 0.5595,
+      "recall@5": 0.6454,
+      "ndcg@3": 0.7341,
+      "ndcg@5": 0.7363,
+      "mrr": 0.8372,
+      "ood_precision": null,
+      "false_abstain": null,
+      "p50_ms": 61.9,
+      "ndcg@5_by_tag": {
+        "exact": 0.9247,
+        "level": 0.7106,
+        "paraphrase": 0.7351,
+        "skill_gap": 0.2378
+      }
+    },
+    "hybrid+cross_encoder": {
+      "recall@3": 0.6214,
+      "recall@5": 0.7182,
+      "ndcg@3": 0.7822,
+      "ndcg@5": 0.7905,
+      "mrr": 0.8991,
+      "ood_precision": 1.0,
+      "false_abstain": 0.0513,
+      "p50_ms": 622.5,
+      "ndcg@5_by_tag": {
+        "exact": 0.9426,
+        "level": 0.6644,
+        "paraphrase": 0.8506,
+        "skill_gap": 0.3104
+      }
+    }
+  },
+  "cross_encoder_top_score": {
+    "in_domain_min": -10.741,
+    "in_domain_p10": -2.64,
+    "ood_max": -6.584
+  },
+  "rows": [
+    {
+      "id": "ex01",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "kubernetes-in-production-foundations",
+        "kubernetes-for-machine-learning-workloads-essentials",
+        "kubernetes-for-machine-learning-workloads-in-practice",
+        "kubernetes-in-production-at-scale",
+        "real-time-streaming-with-kafka-hands-on"
+      ],
+      "top_score": 6.86
+    },
+    {
+      "id": "ex02",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "modern-data-warehousing-with-dbt-at-scale",
+        "modern-data-warehousing-with-dbt-applied-projects",
+        "etl-pipelines-with-python-and-sql-at-scale",
+        "lakehouse-architecture-with-delta-and-iceberg-in-practice",
+        "etl-pipelines-with-python-and-sql-foundations"
+      ],
+      "top_score": 1.93
+    },
+    {
+      "id": "ex03",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "infrastructure-as-code-with-terraform-foundations",
+        "infrastructure-as-code-with-terraform-advanced-patterns",
+        "lakehouse-architecture-with-delta-and-iceberg-in-practice",
+        "lakehouse-architecture-with-delta-and-iceberg-essentials",
+        "ci-cd-for-machine-learning-applied-projects"
+      ],
+      "top_score": 4.507
+    },
+    {
+      "id": "ex04",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "tool-calling-agents-with-langgraph-foundations",
+        "tool-calling-agents-with-langgraph-in-practice",
+        "tool-calling-agents-with-langgraph-at-scale",
+        "planning-and-reasoning-agents-hands-on",
+        "human-in-the-loop-agent-workflows-essentials"
+      ],
+      "top_score": 8.552
+    },
+    {
+      "id": "ex05",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "workflow-orchestration-with-airflow-for-beginners",
+        "workflow-orchestration-with-airflow-deep-dive",
+        "big-data-processing-with-apache-spark-advanced-patterns",
+        "big-data-processing-with-apache-spark-essentials",
+        "big-data-processing-with-apache-spark-hands-on"
+      ],
+      "top_score": 5.664
+    },
+    {
+      "id": "ex06",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "real-time-streaming-with-kafka-hands-on",
+        "real-time-streaming-with-kafka-advanced-patterns",
+        "speech-recognition-and-voice-interfaces-foundations",
+        "speech-recognition-and-voice-interfaces-advanced-patterns",
+        "full-stack-generative-ai-applications-at-scale"
+      ],
+      "top_score": 7.311
+    },
+    {
+      "id": "ex07",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "business-intelligence-with-power-bi-hands-on",
+        "business-intelligence-with-power-bi-for-beginners",
+        "business-intelligence-with-power-bi-advanced-patterns",
+        "data-visualization-with-tableau-foundations",
+        "monitoring-models-in-production-deep-dive"
+      ],
+      "top_score": 7.128
+    },
+    {
+      "id": "ex08",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "experiment-tracking-with-mlflow-essentials",
+        "experiment-tracking-with-mlflow-applied-projects",
+        "video-analytics-and-tracking-at-scale",
+        "video-analytics-and-tracking-applied-projects",
+        "monitoring-models-in-production-deep-dive"
+      ],
+      "top_score": 8.342
+    },
+    {
+      "id": "ex09",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "object-detection-with-yolo-in-practice",
+        "object-detection-with-yolo-for-beginners",
+        "object-detection-with-yolo-advanced-patterns",
+        "video-analytics-and-tracking-applied-projects",
+        "classical-computer-vision-with-opencv-for-beginners"
+      ],
+      "top_score": 8.956
+    },
+    {
+      "id": "ex10",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "fine-tuning-llms-with-lora-and-qlora-in-practice",
+        "fine-tuning-llms-with-lora-and-qlora-advanced-patterns",
+        "text-classification-with-transformers-hands-on",
+        "text-classification-with-transformers-advanced-patterns",
+        "diffusion-models-and-image-generation-in-practice"
+      ],
+      "top_score": 6.561
+    },
+    {
+      "id": "ex11",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "model-context-protocol-servers-applied-projects",
+        "model-context-protocol-servers-at-scale",
+        "kubernetes-for-machine-learning-workloads-in-practice",
+        "kubernetes-for-machine-learning-workloads-essentials",
+        "model-serving-and-inference-apis-for-beginners"
+      ],
+      "top_score": 9.693
+    },
+    {
+      "id": "ex12",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "data-visualization-with-tableau-foundations",
+        "data-visualization-with-tableau-advanced-patterns",
+        "data-visualization-with-tableau-hands-on",
+        "modern-data-warehousing-with-dbt-at-scale",
+        "modern-data-warehousing-with-dbt-applied-projects"
+      ],
+      "top_score": 5.055
+    },
+    {
+      "id": "ex13",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "deep-learning-with-pytorch-deep-dive",
+        "deep-learning-with-pytorch-in-practice",
+        "image-classification-with-cnns-deep-dive",
+        "image-classification-with-cnns-applied-projects",
+        "image-classification-with-cnns-foundations"
+      ],
+      "top_score": 8.667
+    },
+    {
+      "id": "ex14",
+      "tags": [
+        "exact"
+      ],
+      "ranked": [
+        "machine-learning-with-scikit-learn-for-beginners",
+        "machine-learning-with-scikit-learn-deep-dive",
+        "machine-learning-with-scikit-learn-in-practice",
+        "deep-learning-with-pytorch-deep-dive",
+        "deep-learning-with-pytorch-in-practice"
+      ],
+      "top_score": 8.634
+    },
+    {
+      "id": "pa01",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "securing-llm-applications-essentials",
+        "securing-llm-applications-deep-dive",
+        "cloud-security-and-identity-deep-dive",
+        "data-quality-and-observability-deep-dive",
+        "data-quality-and-observability-essentials"
+      ],
+      "top_score": 7.083
+    },
+    {
+      "id": "pa02",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "retrieval-augmented-generation-from-scratch-foundations",
+        "evaluating-llm-applications-for-beginners",
+        "evaluating-llm-applications-hands-on",
+        "fine-tuning-llms-with-lora-and-qlora-advanced-patterns",
+        "prompt-engineering-and-structured-outputs-applied-projects"
+      ],
+      "top_score": -2.64
+    },
+    {
+      "id": "pa03",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "time-series-forecasting-at-scale",
+        "time-series-forecasting-hands-on",
+        "machine-learning-with-scikit-learn-for-beginners",
+        "machine-learning-with-scikit-learn-deep-dive",
+        "machine-learning-with-scikit-learn-in-practice"
+      ],
+      "top_score": -2.149
+    },
+    {
+      "id": "pa04",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "production-llm-apis-and-gateways-for-beginners",
+        "production-llm-apis-and-gateways-hands-on",
+        "llm-observability-with-opentelemetry-and-langfuse-at-scale",
+        "securing-llm-applications-deep-dive",
+        "llm-observability-with-opentelemetry-and-langfuse-foundations"
+      ],
+      "top_score": -1.836
+    },
+    {
+      "id": "pa05",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "recommender-systems-hands-on",
+        "recommender-systems-deep-dive",
+        "sentiment-and-opinion-mining-advanced-patterns",
+        "sentiment-and-opinion-mining-in-practice",
+        "marketing-analytics-and-attribution-at-scale"
+      ],
+      "top_score": -6.591
+    },
+    {
+      "id": "pa06",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "a-b-testing-and-causal-inference-essentials",
+        "evaluating-llm-applications-hands-on",
+        "evaluating-llm-applications-for-beginners",
+        "a-b-testing-and-causal-inference-in-practice",
+        "evaluating-and-red-teaming-agents-in-practice"
+      ],
+      "top_score": -10.741
+    },
+    {
+      "id": "pa07",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "speech-recognition-and-voice-interfaces-advanced-patterns",
+        "speech-recognition-and-voice-interfaces-foundations",
+        "multimodal-models-for-text-images-and-audio-at-scale",
+        "multimodal-models-for-text-images-and-audio-essentials",
+        "text-classification-with-transformers-hands-on"
+      ],
+      "top_score": 4.682
+    },
+    {
+      "id": "pa08",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "named-entity-recognition-and-information-extraction-foundations",
+        "named-entity-recognition-and-information-extraction-advanced-patterns",
+        "named-entity-recognition-and-information-extraction-hands-on",
+        "data-quality-and-observability-deep-dive",
+        "data-quality-and-observability-essentials"
+      ],
+      "top_score": 7.711
+    },
+    {
+      "id": "pa09",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "model-serving-and-inference-apis-at-scale",
+        "model-serving-and-inference-apis-for-beginners",
+        "model-serving-and-inference-apis-hands-on",
+        "kubernetes-for-machine-learning-workloads-essentials",
+        "monitoring-models-in-production-deep-dive"
+      ],
+      "top_score": 1.961
+    },
+    {
+      "id": "pa10",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "interpretable-and-fair-machine-learning-advanced-patterns",
+        "interpretable-and-fair-machine-learning-hands-on",
+        "ci-cd-for-machine-learning-advanced-patterns",
+        "ci-cd-for-machine-learning-essentials",
+        "applied-statistics-for-data-science-hands-on"
+      ],
+      "top_score": 3.859
+    },
+    {
+      "id": "pa11",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "long-term-memory-for-ai-agents-in-practice",
+        "long-term-memory-for-ai-agents-advanced-patterns",
+        "tool-calling-agents-with-langgraph-at-scale",
+        "tool-calling-agents-with-langgraph-foundations",
+        "full-stack-generative-ai-applications-at-scale"
+      ],
+      "top_score": 2.793
+    },
+    {
+      "id": "pa12",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "diffusion-models-and-image-generation-essentials",
+        "diffusion-models-and-image-generation-in-practice",
+        "multimodal-models-for-text-images-and-audio-at-scale",
+        "multimodal-models-for-text-images-and-audio-essentials",
+        "text-summarization-advanced-patterns"
+      ],
+      "top_score": 4.767
+    },
+    {
+      "id": "pa13",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "monitoring-models-in-production-in-practice",
+        "monitoring-models-in-production-deep-dive",
+        "ci-cd-for-machine-learning-applied-projects",
+        "ci-cd-for-machine-learning-advanced-patterns",
+        "ci-cd-for-machine-learning-essentials"
+      ],
+      "top_score": 5.342
+    },
+    {
+      "id": "pa14",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "computer-use-and-browser-automation-agents-foundations",
+        "computer-use-and-browser-automation-agents-applied-projects",
+        "document-ai-and-ocr-in-practice",
+        "document-ai-and-ocr-deep-dive",
+        "long-term-memory-for-ai-agents-in-practice"
+      ],
+      "top_score": 3.266
+    },
+    {
+      "id": "pa15",
+      "tags": [
+        "paraphrase"
+      ],
+      "ranked": [
+        "marketing-analytics-and-attribution-at-scale",
+        "marketing-analytics-and-attribution-in-practice",
+        "sentiment-and-opinion-mining-in-practice",
+        "business-intelligence-with-power-bi-hands-on",
+        "business-intelligence-with-power-bi-for-beginners"
+      ],
+      "top_score": 4.95
+    },
+    {
+      "id": "sg01",
+      "tags": [
+        "skill_gap"
+      ],
+      "ranked": [
+        "etl-pipelines-with-python-and-sql-at-scale",
+        "advanced-sql-for-engineers-at-scale",
+        "sql-for-data-analysts-applied-projects",
+        "sql-for-data-analysts-advanced-patterns",
+        "etl-pipelines-with-python-and-sql-foundations"
+      ],
+      "top_score": 3.207
+    },
+    {
+      "id": "sg02",
+      "tags": [
+        "skill_gap"
+      ],
+      "ranked": [
+        "applied-statistics-for-data-science-deep-dive",
+        "applied-statistics-for-data-science-hands-on",
+        "feature-stores-and-training-data-pipelines-for-beginners",
+        "experiment-tracking-with-mlflow-applied-projects",
+        "feature-stores-and-training-data-pipelines-advanced-patterns"
+      ],
+      "top_score": -2.993
+    },
+    {
+      "id": "sg03",
+      "tags": [
+        "skill_gap"
+      ],
+      "ranked": [
+        "llm-observability-with-opentelemetry-and-langfuse-at-scale",
+        "llm-observability-with-opentelemetry-and-langfuse-foundations",
+        "production-llm-apis-and-gateways-hands-on",
+        "evaluating-llm-applications-for-beginners",
+        "production-llm-apis-and-gateways-for-beginners"
+      ],
+      "top_score": -0.828
+    },
+    {
+      "id": "sg04",
+      "tags": [
+        "skill_gap"
+      ],
+      "ranked": [
+        "business-intelligence-with-power-bi-for-beginners",
+        "sql-for-data-analysts-advanced-patterns",
+        "sql-for-data-analysts-applied-projects",
+        "business-intelligence-with-power-bi-advanced-patterns",
+        "business-intelligence-with-power-bi-hands-on"
+      ],
+      "top_score": 0.548
+    },
+    {
+      "id": "sg05",
+      "tags": [
+        "skill_gap"
+      ],
+      "ranked": [
+        "monitoring-models-in-production-deep-dive",
+        "experiment-tracking-with-mlflow-essentials",
+        "aws-cloud-fundamentals-essentials",
+        "model-serving-and-inference-apis-hands-on",
+        "aws-cloud-fundamentals-applied-projects"
+      ],
+      "top_score": 3.184
+    },
+    {
+      "id": "lv01",
+      "tags": [
+        "level"
+      ],
+      "ranked": [
+        "classical-computer-vision-with-opencv-for-beginners",
+        "computer-vision-on-edge-devices-essentials",
+        "classical-computer-vision-with-opencv-advanced-patterns",
+        "computer-vision-on-edge-devices-at-scale",
+        "image-segmentation-for-beginners"
+      ],
+      "top_score": 5.407
+    },
+    {
+      "id": "lv02",
+      "tags": [
+        "level"
+      ],
+      "ranked": [
+        "kubernetes-in-production-at-scale",
+        "kubernetes-in-production-foundations",
+        "advanced-sql-for-engineers-at-scale",
+        "kubernetes-for-machine-learning-workloads-in-practice",
+        "kubernetes-for-machine-learning-workloads-essentials"
+      ],
+      "top_score": 5.792
+    },
+    {
+      "id": "lv03",
+      "tags": [
+        "level"
+      ],
+      "ranked": [
+        "machine-translation-and-multilingual-nlp-in-practice",
+        "machine-translation-and-multilingual-nlp-essentials",
+        "sentiment-and-opinion-mining-in-practice",
+        "text-summarization-applied-projects",
+        "sentiment-and-opinion-mining-advanced-patterns"
+      ],
+      "top_score": 2.323
+    },
+    {
+      "id": "lv04",
+      "tags": [
+        "level"
+      ],
+      "ranked": [
+        "advanced-sql-for-engineers-foundations",
+        "advanced-sql-for-engineers-at-scale",
+        "sql-for-data-analysts-advanced-patterns",
+        "etl-pipelines-with-python-and-sql-at-scale",
+        "classical-information-retrieval-for-beginners"
+      ],
+      "top_score": 4.334
+    },
+    {
+      "id": "lv05",
+      "tags": [
+        "level"
+      ],
+      "ranked": [
+        "applied-statistics-for-data-science-deep-dive",
+        "applied-statistics-for-data-science-hands-on",
+        "applied-statistics-for-data-science-foundations",
+        "data-storytelling-for-decision-makers-advanced-patterns",
+        "machine-learning-with-scikit-learn-in-practice"
+      ],
+      "top_score": 3.86
+    },
+    {
+      "id": "od01",
+      "tags": [
+        "ood"
+      ],
+      "ranked": [
+        "deep-learning-with-pytorch-in-practice",
+        "speech-recognition-and-voice-interfaces-foundations",
+        "speech-recognition-and-voice-interfaces-advanced-patterns",
+        "prompt-engineering-and-structured-outputs-essentials",
+        "serverless-applications-in-practice"
+      ],
+      "top_score": -11.03
+    },
+    {
+      "id": "od02",
+      "tags": [
+        "ood"
+      ],
+      "ranked": [
+        "machine-learning-with-scikit-learn-for-beginners",
+        "text-classification-with-transformers-for-beginners",
+        "classical-computer-vision-with-opencv-for-beginners",
+        "feature-stores-and-training-data-pipelines-for-beginners",
+        "classical-information-retrieval-for-beginners"
+      ],
+      "top_score": -6.584
+    },
+    {
+      "id": "od03",
+      "tags": [
+        "ood"
+      ],
+      "ranked": [
+        "serverless-applications-advanced-patterns",
+        "classical-computer-vision-with-opencv-for-beginners",
+        "semantic-search-and-embedding-models-hands-on",
+        "serverless-applications-foundations",
+        "video-analytics-and-tracking-at-scale"
+      ],
+      "top_score": -11.112
+    },
+    {
+      "id": "od04",
+      "tags": [
+        "ood"
+      ],
+      "ranked": [
+        "deep-learning-with-pytorch-in-practice",
+        "deep-learning-with-pytorch-deep-dive",
+        "machine-translation-and-multilingual-nlp-in-practice",
+        "time-series-forecasting-hands-on",
+        "document-ai-and-ocr-in-practice"
+      ],
+      "top_score": -11.069
+    },
+    {
+      "id": "od05",
+      "tags": [
+        "ood"
+      ],
+      "ranked": [
+        "tool-calling-agents-with-langgraph-in-practice",
+        "tool-calling-agents-with-langgraph-at-scale",
+        "tool-calling-agents-with-langgraph-foundations",
+        "lakehouse-architecture-with-delta-and-iceberg-in-practice",
+        "model-context-protocol-servers-applied-projects"
+      ],
+      "top_score": -11.078
+    }
+  ]
+}
