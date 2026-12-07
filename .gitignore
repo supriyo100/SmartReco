@@ -37,3 +37,4 @@ chroma_data/
 .aws/
 *.egg-info/
 .demo_video_clips/
+graphify-out/
