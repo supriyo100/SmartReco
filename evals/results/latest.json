@@ -12,7 +12,7 @@
       "mrr": 0.8077,
       "ood_precision": 0.4,
       "false_abstain": 0.0,
-      "p50_ms": 2.7,
+      "p50_ms": 1.0,
       "ndcg@5_by_tag": {
         "exact": 0.9188,
         "level": 0.7446,
@@ -28,12 +28,28 @@
       "mrr": 0.9252,
       "ood_precision": null,
       "false_abstain": null,
-      "p50_ms": 99.3,
+      "p50_ms": 55.9,
       "ndcg@5_by_tag": {
         "exact": 0.9303,
         "level": 0.7479,
         "paraphrase": 0.8494,
         "skill_gap": 0.4129
+      }
+    },
+    "sparse": {
+      "recall@3": 0.6342,
+      "recall@5": 0.6872,
+      "ndcg@3": 0.7897,
+      "ndcg@5": 0.7718,
+      "mrr": 0.8855,
+      "ood_precision": null,
+      "false_abstain": null,
+      "p50_ms": 24.1,
+      "ndcg@5_by_tag": {
+        "exact": 0.9329,
+        "level": 0.6821,
+        "paraphrase": 0.8225,
+        "skill_gap": 0.2586
       }
     },
     "hybrid+fusion": {
@@ -44,7 +60,7 @@
       "mrr": 0.8556,
       "ood_precision": null,
       "false_abstain": null,
-      "p50_ms": 60.4,
+      "p50_ms": 52.2,
       "ndcg@5_by_tag": {
         "exact": 0.9287,
         "level": 0.7695,
@@ -60,7 +76,7 @@
       "mrr": 0.8372,
       "ood_precision": null,
       "false_abstain": null,
-      "p50_ms": 61.9,
+      "p50_ms": 52.2,
       "ndcg@5_by_tag": {
         "exact": 0.9247,
         "level": 0.7106,
@@ -76,12 +92,44 @@
       "mrr": 0.8991,
       "ood_precision": 1.0,
       "false_abstain": 0.0513,
-      "p50_ms": 622.5,
+      "p50_ms": 269.7,
       "ndcg@5_by_tag": {
         "exact": 0.9426,
         "level": 0.6644,
         "paraphrase": 0.8506,
         "skill_gap": 0.3104
+      }
+    },
+    "hybrid3+fusion": {
+      "recall@3": 0.6265,
+      "recall@5": 0.724,
+      "ndcg@3": 0.7606,
+      "ndcg@5": 0.778,
+      "mrr": 0.8611,
+      "ood_precision": null,
+      "false_abstain": null,
+      "p50_ms": 75.9,
+      "ndcg@5_by_tag": {
+        "exact": 0.9339,
+        "level": 0.7323,
+        "paraphrase": 0.7848,
+        "skill_gap": 0.3669
+      }
+    },
+    "hybrid3+cross_encoder": {
+      "recall@3": 0.6214,
+      "recall@5": 0.7173,
+      "ndcg@3": 0.7909,
+      "ndcg@5": 0.7953,
+      "mrr": 0.9162,
+      "ood_precision": 1.0,
+      "false_abstain": 0.0513,
+      "p50_ms": 300.8,
+      "ndcg@5_by_tag": {
+        "exact": 0.9426,
+        "level": 0.6644,
+        "paraphrase": 0.8506,
+        "skill_gap": 0.3481
       }
     }
   },

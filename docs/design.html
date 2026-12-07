@@ -117,7 +117,7 @@ tracing and LLM observability, and an evaluation gate that fails CI on a quality
 
 <h2 id="data">Data layer</h2>
 <ul>
-  <li><strong>PostgreSQL 16 + pgvector</strong> holds relational data, full text (<code>products.search_tsv</code>, a generated tsvector with a GIN index) and vectors (<code>chunks.embedding vector(384)</code> with an HNSW index) in one store.</li>
+  <li><strong>PostgreSQL 16 + pgvector</strong> holds relational data, full text (<code>products.search_tsv</code>, a generated tsvector with a GIN index) and vectors (<code>chunks.embedding vector(384)</code> with an HNSW index, plus optional SPLADE <code>chunks.sparse sparsevec(30522)</code>) in one store.</li>
   <li><strong>SQLAlchemy 2 async</strong> on psycopg3. The pool is explicit, all values come from settings:</li>
 </ul>
 <pre><code>engine = create_async_engine(url, pool_size=10, max_overflow=20,
@@ -158,12 +158,13 @@ async def catalog(db: AsyncSession = Depends(get_db)): ...</code></pre>
   <img src="assets/rag-pipeline.svg" alt="Ingest and query paths of the hybrid RAG pipeline">
 </figure>
 <pre><code>query ─┬─ lexical  tsvector · sanitised OR to_tsquery → top 30 ─┐
-       └─ vector   pgvector cosine over chunk vectors  → top 30 ─┴─ RRF (k=60) → top 20
+       ├─ vector   pgvector cosine over chunk vectors  → top 30 ─┼─ RRF (k=60) → top 20
+       └─ sparse   SPLADE sparsevec inner product      → top 30 ─┘   (optional: RAG_SPARSE)
             → cross-encoder (ms-marco-MiniLM-L-6-v2, ONNX, CPU) → top k
             → grounding: ids ⊆ catalog → context builder</code></pre>
 <p><strong>Why two stages.</strong> Fusion merges two rankings without ever reading the query and the
 document together, so it is good for recall. A cross-encoder scores each (query, document) pair
-jointly, so it is good for precision. On a CPU it adds about 0.5 s for 20 candidates, which is the price of the quality gain. Embeddings
+jointly, so it is good for precision. On a CPU it adds about 0.2–0.6 s for 20 candidates, which is the price of the quality gain. Embeddings
 (<code>bge-small-en-v1.5</code>, 384-d) and the cross-encoder both run locally through fastembed:
 no GPU, no torch and no API key, so CI is deterministic.</p>
 <p><code>RERANK_MODE</code> is one of <code>fusion</code>, <code>heuristic</code>, <code>cross_encoder</code> (the default) or <code>llm</code>. If the
@@ -205,21 +206,25 @@ a hand-written loop.</p>
 
 <h2 id="eval">Evaluation</h2>
 <figure>
-  <img src="assets/eval-pipeline.svg" alt="Golden set through five retrieval systems to metrics, results file, CI gate and Langfuse">
+  <img src="assets/eval-pipeline.svg" alt="Golden set through eight retrieval systems to metrics, results file, CI gate and Langfuse">
 </figure>
 <table>
   <tr><th>system</th><th>recall@5</th><th>nDCG@5</th><th>MRR</th><th>OOD precision</th><th>p50 ms</th></tr>
-  <tr><td>lexical</td><td>0.600</td><td>0.686</td><td>0.808</td><td>0.400</td><td>2.7</td></tr>
-  <tr><td>vector</td><td>0.722</td><td><b>0.809</b></td><td><b>0.925</b></td><td>n/a</td><td>99</td></tr>
-  <tr><td>hybrid + fusion</td><td>0.691</td><td>0.755</td><td>0.856</td><td>n/a</td><td>60</td></tr>
-  <tr><td>hybrid + heuristic</td><td>0.645</td><td>0.736</td><td>0.837</td><td>n/a</td><td>62</td></tr>
-  <tr><td>hybrid + cross-encoder</td><td>0.718</td><td>0.790</td><td>0.899</td><td>1.000</td><td>622</td></tr>
+  <tr><td>lexical</td><td>0.600</td><td>0.686</td><td>0.808</td><td>0.400</td><td>1</td></tr>
+  <tr><td>vector</td><td>0.722</td><td><b>0.809</b></td><td><b>0.925</b></td><td>n/a</td><td>56</td></tr>
+  <tr><td>sparse (SPLADE)</td><td>0.687</td><td>0.772</td><td>0.885</td><td>n/a</td><td>24</td></tr>
+  <tr><td>hybrid + fusion</td><td>0.691</td><td>0.755</td><td>0.856</td><td>n/a</td><td>52</td></tr>
+  <tr><td>hybrid + heuristic</td><td>0.645</td><td>0.736</td><td>0.837</td><td>n/a</td><td>52</td></tr>
+  <tr><td>hybrid + cross-encoder (default)</td><td>0.718</td><td>0.790</td><td>0.899</td><td>1.000</td><td>270</td></tr>
+  <tr><td>hybrid3 + fusion</td><td>0.724</td><td>0.778</td><td>0.861</td><td>n/a</td><td>76</td></tr>
+  <tr><td>hybrid3 + cross-encoder (SPLADE on)</td><td>0.717</td><td>0.795</td><td>0.916</td><td>1.000</td><td>301</td></tr>
 </table>
 <p><strong>The re-ranker beats fusion, as designed. Vector-only beats both</strong>, because the OR-tsquery adds noisy candidates for
-sentence-like queries. That finding is reported, not tuned away, and the next experiment is weighted RRF.</p>
+sentence-like queries. That finding is reported, not tuned away, and the next experiment is weighted RRF.
+Adding SPLADE as a third list (<em>hybrid3</em>) moves nDCG@5 0.790 → 0.795 and MRR 0.899 → 0.916 for +31 ms: within noise on 44 queries, so it ships off by default. Latencies are one laptop-CPU run (2026-12-07).</p>
 <ul>
   <li>The <strong>golden set</strong> has 44 queries over a 162-course synthetic catalog, with relevance graded 0–3. Tags: exact title, paraphrase, skill gap, level-constrained, out-of-domain.</li>
-  <li><strong>Systems compared:</strong> lexical only, vector only, hybrid + fusion, hybrid + heuristic, hybrid + cross-encoder.</li>
+  <li><strong>Systems compared:</strong> lexical only, vector only, hybrid + fusion, hybrid + heuristic, hybrid + cross-encoder, and the same fusion and cross-encoder with SPLADE as a third retriever.</li>
   <li><strong>Metrics:</strong> Recall@3/@5, nDCG@3/@5, MRR, out-of-domain precision, p50 latency.</li>
   <li><strong>Gate:</strong> <code>make eval-check</code> exits non-zero when a metric falls below the floor in <code>thresholds.json</code>. The persona-replay evaluation from the hackathon also runs.</li>
   <li>The original 12-course catalog is still loadable (<code>CATALOG=original</code>) and is scored on a small separate golden file that is reported but not gated.</li>

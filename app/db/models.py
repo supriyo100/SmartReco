@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pgvector.sqlalchemy import Vector
+from pgvector.sqlalchemy import SPARSEVEC, Vector
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -92,6 +92,11 @@ class Chunk(Base):
     kind: Mapped[str] = mapped_column(String, default="")
     text: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(settings.EMBED_DIM))
+    # SPLADE weights over the BERT vocabulary (app/rag/sparse.py). Nullable so a
+    # pre-SPLADE index stays valid until ingest backfills it. No index: an
+    # exact scan of ~1.3k chunks is a few ms, and HNSW on sparsevec caps
+    # non-zeros at 1,000 per vector.
+    sparse: Mapped[object | None] = mapped_column(SPARSEVEC(30522), nullable=True)
     __table_args__ = (
         Index("ix_chunks_embedding_hnsw", "embedding", postgresql_using="hnsw",
               postgresql_with={"m": 16, "ef_construction": 64},

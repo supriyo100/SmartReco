@@ -1,20 +1,26 @@
-"""Hybrid retrieval: Postgres full text + pgvector, fused by RRF, then re-ranked.
+"""Hybrid retrieval: Postgres full text + pgvector (+ optional SPLADE), fused by
+RRF, then re-ranked.
 
     query ─┬─ lexical  products.search_tsv @@ to_tsquery      → top 30 ─┐
-           └─ vector   chunks.embedding <=> embed(query)      → top 30 ─┴─ RRF(k=60)
+           ├─ vector   chunks.embedding <=> embed(query)      → top 30 ─┼─ RRF(k=60)
+           └─ sparse   chunks.sparse <#> splade(query)        → top 30 ─┘
+               (only when RAG_SPARSE / sparse=True)
                 → top 20 (filters: active, max_price) → rerank → top_k
 
-Two retrievers because they fail differently: full text nails exact names
+Full text and dense fail differently: full text nails exact names
 ("Kubernetes", "dbt") that embeddings blur, embeddings catch paraphrase ("stop
-my chatbot leaking data") that shares no word with the course. RRF fuses their
-*ranks*, so no score calibration between the two is needed.
+my chatbot leaking data") that shares no word with the course. SPLADE sits
+between: learned term weights with vocabulary expansion. On the golden set it
+adds +0.005 nDCG@5 / +0.017 MRR over two-way hybrid for +31 ms p50 — within
+noise for 44 queries — so it is off by default. RRF fuses *ranks*, so no score
+calibration between retrievers is needed.
 
 Grounding starts here: every id this returns came from the `products` table.
 Callers (the chat agent, the recommendation pipeline) may only name courses
 that came back from this function.
 
-Degradation is ordered and visible. If embedding fails the lexical half still
-answers; if the cross-encoder cannot load the heuristic re-ranker runs; the
+Degradation is ordered and visible. If embedding or SPLADE fails the remaining
+retrievers still answer; if the cross-encoder cannot load the heuristic re-ranker runs; the
 result says which path actually ran.
 """
 from __future__ import annotations
@@ -93,6 +99,27 @@ async def vector_ids(db: AsyncSession, q: str, limit: int = CANDIDATES) -> list[
     return list(rows.scalars().all())
 
 
+async def sparse_ids(db: AsyncSession, q: str, limit: int = CANDIDATES) -> list[int]:
+    """SPLADE: best chunk per course by inner product of learned sparse
+    vectors (`<#>` is the *negative* inner product, so ascending = best)."""
+    if not (q or "").strip():
+        return []
+    from app.rag.sparse import encode, sparse_literal
+
+    weights = (await encode([q]))[0]
+    if not weights:
+        return []
+    rows = await db.execute(text(
+        "SELECT product_id FROM ("
+        "  SELECT c.product_id, min(c.sparse <#> CAST(:v AS sparsevec)) AS d"
+        "  FROM chunks c JOIN products p ON p.id = c.product_id AND p.is_active"
+        "  WHERE c.sparse IS NOT NULL"
+        "  GROUP BY c.product_id) best "
+        "WHERE d < 0 ORDER BY d LIMIT :n"),
+        {"v": sparse_literal(weights), "n": limit})
+    return list(rows.scalars().all())
+
+
 def rrf(lists: list[list[int]], k: int = RRF_K) -> list[int]:
     scores: dict[int, float] = {}
     for ranked in lists:
@@ -103,7 +130,8 @@ def rrf(lists: list[list[int]], k: int = RRF_K) -> list[int]:
 
 async def _search(db: AsyncSession, q: str, top_k: int, mode: str | None,
                   max_price: float | None, rerank_query: str | None,
-                  profile_terms: set[str] | None, level: str | None) -> SearchResult:
+                  profile_terms: set[str] | None, level: str | None,
+                  sparse: bool) -> SearchResult:
     from app.rag.rerank import rerank
 
     timings: dict[str, float] = {}
@@ -119,8 +147,19 @@ async def _search(db: AsyncSession, q: str, top_k: int, mode: str | None,
         vec = []
     timings["vector"] = (time.perf_counter() - t0) * 1000
 
-    path = ("hybrid" if lex and vec else "lexical" if lex else "vector" if vec else "none")
-    ordered = rrf([ids for ids in (lex, vec) if ids])[:RERANK_POOL]
+    spl: list[int] = []
+    if sparse:
+        t0 = time.perf_counter()
+        try:
+            spl = await sparse_ids(db, q)
+        except Exception as exc:                  # SPLADE model unavailable
+            log.warning("sparse search unavailable (%s); skipped", exc)
+        timings["sparse"] = (time.perf_counter() - t0) * 1000
+
+    hits = {name: ids for name, ids in (("lexical", lex), ("vector", vec), ("sparse", spl))
+            if ids}
+    path = "hybrid" if len(hits) > 1 else next(iter(hits), "none")
+    ordered = rrf(list(hits.values()))[:RERANK_POOL]
     found: list[Product] = []
     if ordered:
         stmt = select(Product).where(Product.id.in_(ordered), Product.is_active.is_(True))
@@ -149,16 +188,22 @@ def _record_metrics(mode: str, timings: dict[str, float]) -> None:
 async def search(q: str, top_k: int = 5, mode: str | None = None, *,
                  db: AsyncSession | None = None, max_price: float | None = None,
                  rerank_query: str | None = None, profile_terms: set[str] | None = None,
-                 level: str | None = None) -> SearchResult:
+                 level: str | None = None, sparse: bool | None = None) -> SearchResult:
     """The one retrieval entry point. Pass `db` from a request (Depends(get_db));
-    background callers may omit it and a short-lived session is opened."""
+    background callers may omit it and a short-lived session is opened.
+    `sparse` adds the SPLADE retriever to the fusion (default: settings.RAG_SPARSE)."""
+    from app.config import settings
+
     q = (q or "").strip()
+    sparse = settings.RAG_SPARSE if sparse is None else sparse
     if db is not None:
-        return await _search(db, q, top_k, mode, max_price, rerank_query, profile_terms, level)
+        return await _search(db, q, top_k, mode, max_price, rerank_query, profile_terms, level,
+                             sparse)
     from app.db.session import session_scope
 
     async with session_scope() as s:
-        return await _search(s, q, top_k, mode, max_price, rerank_query, profile_terms, level)
+        return await _search(s, q, top_k, mode, max_price, rerank_query, profile_terms, level,
+                             sparse)
 
 
 async def popular(top_k: int = 5, db: AsyncSession | None = None) -> list[Product]:

@@ -55,7 +55,7 @@ connections.
 | Package | Responsibility |
 |---|---|
 | `app/auth/` | tokens (JWT + refresh families), cookies, dependencies, routes, admin CLI |
-| `app/rag/` | ingest, embeddings (bge-small, memoised), hybrid search, re-ranking |
+| `app/rag/` | ingest, embeddings (bge-small, memoised), SPLADE sparse vectors (optional), hybrid search, re-ranking |
 | `app/harness/` | `complete()`, prompt registry and templates, typed tools, budget, guardrails |
 | `app/chat/` | the agent (`create_agent` + middleware), tools, checkpointer, routes |
 | `app/agent/` | the recommendation pipeline, trigger planner, providers and circuit breaker, retry |
@@ -69,7 +69,7 @@ connections.
 | Group | Tables |
 |---|---|
 | Users | `users`, `user_profiles`, `resume_analyses`, `enrollments` |
-| Catalog and RAG | `products` (+ generated `search_tsv`, GIN index), `chunks` (`vector(384)`, HNSW index) |
+| Catalog and RAG | `products` (+ generated `search_tsv`, GIN index), `chunks` (`vector(384)`, HNSW index; `sparsevec(30522)` SPLADE, nullable, no index) |
 | Behaviour and recommendations | `events`, `recommendations`, `agent_runs` |
 | Chat | `conversations`, `chat_messages`, plus LangGraph checkpoint tables (created by `.setup()` and excluded from Alembic) |
 | Operations | `llm_call_log`, `digest_log`, `pending_approvals`, `settings` (admin-editable, secrets Fernet-encrypted) |

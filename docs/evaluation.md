@@ -50,9 +50,12 @@ so a typo cannot silently count as a miss forever.
 |---|---|
 | `lexical` | `lexical_ids` only |
 | `vector` | `vector_ids` only |
+| `sparse` | `sparse_ids` (SPLADE) only |
 | `hybrid+fusion` | RRF, no re-rank |
 | `hybrid+heuristic` | RRF + feature re-ranker |
 | `hybrid+cross_encoder` | RRF + MiniLM (production default) |
+| `hybrid3+fusion` | lexical + vector + SPLADE, RRF, no re-rank |
+| `hybrid3+cross_encoder` | lexical + vector + SPLADE, RRF + MiniLM (`RAG_SPARSE=true`) |
 
 **Metrics.** These are computed over the in-domain rows:
 
@@ -74,15 +77,20 @@ calibrated from the per-row top scores saved in `latest.json`:
 | In-domain p10 | −2.64 |
 | Two in-domain paraphrase outliers | −6.59, −10.74 |
 
-## Results (synthetic, 162 courses, k = 5)
+## Results (synthetic, 162 courses, k = 5, laptop CPU, 2026-12-07)
 
 | system | recall@3 | recall@5 | ndcg@3 | ndcg@5 | mrr | ood_precision | p50_ms |
 |---|---|---|---|---|---|---|---|
-| lexical | 0.562 | 0.600 | 0.703 | 0.686 | 0.808 | 0.400 | 2.7 |
-| vector | 0.652 | 0.722 | 0.819 | 0.809 | 0.925 | n/a | 99.3 |
-| hybrid+fusion | 0.607 | 0.691 | 0.750 | 0.755 | 0.856 | n/a | 60.4 |
-| hybrid+heuristic | 0.559 | 0.645 | 0.734 | 0.736 | 0.837 | n/a | 61.9 |
-| hybrid+cross_encoder | 0.621 | 0.718 | 0.782 | 0.790 | 0.899 | 1.000 | 622.5 |
+| lexical | 0.562 | 0.600 | 0.703 | 0.686 | 0.808 | 0.400 | 1.000 |
+| vector | 0.652 | 0.722 | 0.819 | 0.809 | 0.925 | n/a | 55.9 |
+| sparse | 0.634 | 0.687 | 0.790 | 0.772 | 0.885 | n/a | 24.1 |
+| hybrid+fusion | 0.607 | 0.691 | 0.750 | 0.755 | 0.856 | n/a | 52.2 |
+| hybrid+heuristic | 0.559 | 0.645 | 0.734 | 0.736 | 0.837 | n/a | 52.2 |
+| hybrid+cross_encoder | 0.621 | 0.718 | 0.782 | 0.790 | 0.899 | 1.000 | 269.7 |
+| hybrid3+fusion | 0.626 | 0.724 | 0.761 | 0.778 | 0.861 | n/a | 75.9 |
+| hybrid3+cross_encoder | 0.621 | 0.717 | 0.791 | 0.795 | 0.916 | 1.000 | 300.8 |
+
+Relevance numbers are deterministic; `p50_ms` varies between runs and machines.
 
 **Original catalog** (12 courses, 10 queries; reported, not gated):
 
@@ -102,12 +110,16 @@ With 12 courses, almost any system finds the right one.
 2. **Vector-only beats hybrid on this catalog.** The OR-tsquery adds noise on sentence-like
    queries.
 3. **The cross-encoder is weakest on level queries.** MS MARCO does not model course level.
+4. **SPLADE is a marginal addition.** As a third RRF list under the cross-encoder it moves
+   nDCG@5 0.790 → 0.795 and MRR 0.899 → 0.916 with recall unchanged, for +31 ms p50. On 44
+   queries that is within noise, so `RAG_SPARSE` stays off by default.
 
 None of these was tuned away. The labels stayed fixed after the first run.
 
 ## The CI gate
 
-`thresholds.json` holds the cross-encoder's measured metrics minus 0.03.
+`thresholds.json` holds measured metrics minus 0.03 for two systems: `hybrid+cross_encoder`
+(the default) and `hybrid3+cross_encoder` (SPLADE on), so the opt-in path is gated too.
 `make eval-check` (`python -m evals.golden --check`) exits 1 if any of them falls below its
 floor. To check a saved run without a database:
 

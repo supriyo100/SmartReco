@@ -6,7 +6,13 @@ Five retrieval systems, each scored on the same hand-labelled queries:
     vector                pgvector nearest chunks only
     hybrid+fusion         both, fused by RRF, no re-ranking
     hybrid+heuristic      + the lexical pair-feature re-ranker
-    hybrid+cross_encoder  + the MiniLM cross-encoder (the default)
+    hybrid+cross_encoder  + the MiniLM cross-encoder
+    sparse                SPLADE learned-sparse vectors only
+    hybrid3+fusion        full text + dense + SPLADE, fused by RRF, no re-ranking
+    hybrid3+cross_encoder + the MiniLM cross-encoder
+
+`hybrid+*` fuse two retrievers (sparse=False); `hybrid3+*` add SPLADE
+(sparse=True). Which one production runs is settings.RAG_SPARSE.
 
 Metrics, over the in-domain rows: Recall@3/@5 (gain > 0 counts as relevant),
 nDCG@3/@5 on the 0-3 grades, MRR. Out-of-domain rows ("ood") have no relevant
@@ -37,7 +43,9 @@ RESULTS = HERE.parent / "results" / "latest.json"
 THRESHOLDS = HERE / "thresholds.json"
 QUERIES = {"synthetic": HERE / "queries.jsonl", "original": HERE / "queries_original.jsonl"}
 CATALOG_DIRS = {"synthetic": "data/synthetic", "original": "data/data_1"}
-SYSTEMS = ["lexical", "vector", "hybrid+fusion", "hybrid+heuristic", "hybrid+cross_encoder"]
+SYSTEMS = ["lexical", "vector", "sparse", "hybrid+fusion", "hybrid+heuristic",
+           "hybrid+cross_encoder", "hybrid3+fusion", "hybrid3+cross_encoder"]
+CROSS_ENCODER_SYSTEMS = {"hybrid+cross_encoder", "hybrid3+cross_encoder"}
 METRICS = ["recall@3", "recall@5", "ndcg@3", "ndcg@5", "mrr", "ood_precision", "p50_ms"]
 K = 5
 
@@ -68,7 +76,7 @@ def aggregate(per_row: list[dict], rows: list[dict], floor: float) -> dict:
     def abstains(o: dict) -> bool | None:
         if system == "lexical":
             return not o["ranked"]
-        if system == "hybrid+cross_encoder":
+        if system in CROSS_ENCODER_SYSTEMS:
             return o["top_score"] is None or o["top_score"] < floor
         return None
 
@@ -88,7 +96,7 @@ def aggregate(per_row: list[dict], rows: list[dict], floor: float) -> dict:
 
 
 async def _run_one(db, system: str, query: str, slug_of: dict[int, str]) -> dict:
-    from app.rag.search import lexical_ids, search, vector_ids
+    from app.rag.search import lexical_ids, search, sparse_ids, vector_ids
 
     t0 = time.perf_counter()
     top_score = None
@@ -96,9 +104,11 @@ async def _run_one(db, system: str, query: str, slug_of: dict[int, str]) -> dict
         ranked = [slug_of[i] for i in await lexical_ids(db, query, limit=K)]
     elif system == "vector":
         ranked = [slug_of[i] for i in await vector_ids(db, query, limit=K)]
+    elif system == "sparse":
+        ranked = [slug_of[i] for i in await sparse_ids(db, query, limit=K)]
     else:
-        mode = system.split("+", 1)[1]
-        res = await search(query, top_k=K, mode=mode, db=db)
+        fusion, mode = system.split("+", 1)
+        res = await search(query, top_k=K, mode=mode, db=db, sparse=fusion == "hybrid3")
         if res.mode_used != mode:
             raise SystemExit(f"{system}: re-ranker degraded to {res.mode_used}")
         ranked = [p.slug for p in res.products]

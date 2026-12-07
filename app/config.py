@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     RAG_EMBED_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBED_DIM: int = 384
     RERANK_MODEL: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    # SPLADE learned-sparse retriever, fused into RRF beside full text and
+    # dense vectors (app/rag/sparse.py). RAG_SPARSE switches it into search().
+    RAG_SPARSE_MODEL: str = "prithivida/Splade_PP_en_v1"
+    RAG_SPARSE: bool = False
 
     # --- Harness budget -------------------------------------------------------
     # Per user per UTC day, counted in Redis by app/harness/budget.py.

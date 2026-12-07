@@ -94,7 +94,7 @@
   <text class="mute s" x="994" y="423">cosine · top 30</text>
   <path class="ln" d="M897,432 L960,450" marker-end="url(#a)"/>
   <path class="ln" d="M1063,432 L1000,450" marker-end="url(#a)"/>
-  <text class="ink b" x="980" y="468" text-anchor="middle">RRF fusion (k = 60) → top 20</text>
+  <text class="ink b" x="980" y="468" text-anchor="middle">RRF (k = 60, + optional SPLADE) → top 20</text>
   <path class="ln" d="M980,476 V490" marker-end="url(#a)"/>
   <text class="ink b" x="980" y="506" text-anchor="middle" font-weight="700">cross-encoder re-rank</text>
   <text class="mute s" x="980" y="522" text-anchor="middle">ms-marco-MiniLM-L-6 · ONNX · CPU</text>

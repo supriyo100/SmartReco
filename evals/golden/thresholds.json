@@ -1,13 +1,21 @@
 {
-  "_comment": "Floors are the measured hybrid+cross_encoder values minus 0.03 (synthetic catalog, 2026-12-06). ood_score_floor: MiniLM logit below which the top hit counts as 'nothing in the catalog fits' - out-of-domain max was -6.58, in-domain values sat at -2.99 and above except two paraphrase rows (pa05 -6.59, pa06 -10.74), which are the measured false-abstain rate.",
+  "_comment": "Floors are the measured hybrid+cross_encoder values minus 0.03 (synthetic catalog, 2026-12-06). ood_score_floor: MiniLM logit below which the top hit counts as 'nothing in the catalog fits' - out-of-domain max was -6.58, in-domain values sat at -2.99 and above except two paraphrase rows (pa05 -6.59, pa06 -10.74), which are the measured false-abstain rate. hybrid3+cross_encoder (SPLADE on, RAG_SPARSE=true) floors are its measured values minus 0.03 (2026-12-07).",
   "ood_score_floor": -4.0,
   "floors": {
     "hybrid+cross_encoder": {
       "recall@3": 0.591,
       "recall@5": 0.688,
       "ndcg@3": 0.752,
-      "ndcg@5": 0.760,
+      "ndcg@5": 0.76,
       "mrr": 0.869,
+      "ood_precision": 0.97
+    },
+    "hybrid3+cross_encoder": {
+      "recall@3": 0.591,
+      "recall@5": 0.687,
+      "ndcg@3": 0.761,
+      "ndcg@5": 0.765,
+      "mrr": 0.886,
       "ood_precision": 0.97
     }
   }

@@ -9,14 +9,14 @@ enterprise AI system needs, where each part is small enough to read in one sitti
   through FastAPI `Depends`, CSRF protection and rate limits.
 - **One database.** Postgres 16 with pgvector holds the relational data, full text and
   vectors. It uses async SQLAlchemy with an explicit connection pool and Alembic migrations.
-- **Hybrid RAG.** Full-text and vector search are fused with RRF, then re-ranked by a
-  **neural cross-encoder**. Both models run locally as ONNX on the CPU, so no key is needed.
+- **Hybrid RAG.** Full-text and vector search (plus optional SPLADE learned-sparse search)
+  are fused with RRF, then re-ranked by a **neural cross-encoder**. All models run locally as ONNX on the CPU, so no key is needed.
 - **An agent harness.** Versioned prompts, typed and role-checked tools, Pydantic validation
   with a repair turn, timeouts and retries with a circuit breaker, token and cost budgets,
   guardrails, and human approval for outbound actions.
 - **Observability.** OpenTelemetry traces go to Jaeger, LLM traces go to self-hosted Langfuse,
   Prometheus metrics are exposed at `/metrics`, and the trace id is on every log line.
-- **Evaluation.** A hand-labelled golden set with graded relevance, a five-system retriever
+- **Evaluation.** A hand-labelled golden set with graded relevance, an eight-system retriever
   ablation, and a CI gate that fails the build on a regression.
 
 Everything runs with `make up` and no paid key. A free Groq key (or a local Ollama) turns on
@@ -104,18 +104,22 @@ at all.
   index) and its chunk vectors (HNSW index) are written **in one transaction**.
 - **Retrieve** (`app/rag/search.py`). Two retrievers run, each returning 30 candidates:
   full text (`ts_rank_cd` over a sanitised OR-tsquery) and vector (cosine distance to the best
-  chunk of each course). **RRF** fuses them with `k = 60`, so the two scores never need
-  calibrating against each other.
+  chunk of each course). With `RAG_SPARSE=true` a third joins them: **SPLADE**
+  (`prithivida/Splade_PP_en_v1`, ONNX) learned-sparse vectors stored per chunk in a pgvector
+  `sparsevec` column, scored by inner product. **RRF** fuses the lists with `k = 60`, so the
+  scores never need calibrating against each other. SPLADE is off by default: it measured
+  +0.005 nDCG@5 and +0.017 MRR over two-way hybrid for +31 ms p50, within noise for 44 queries.
 - **Re-rank** (`app/rag/rerank.py`). The top 20 fused candidates are scored as
   *(query, course)* pairs by `ms-marco-MiniLM-L-6-v2`, a transformer cross-encoder. On a
-  laptop CPU this adds about 0.5 s per query for 20 candidates (measured; see the evaluation). `RERANK_MODE` switches between
+  laptop CPU this adds about 0.2–0.6 s per query for 20 candidates (measured; see the evaluation). `RERANK_MODE` switches between
   `cross_encoder` (the default), `heuristic` (lexical pair features, used as the fallback),
   `fusion` and `llm`.
 - **Degrades visibly.**
 
   | Failure | Fallback |
   |---|---|
-  | Embedding fails | Lexical retrieval only |
+  | Embedding fails | Lexical (and SPLADE, if on) retrieval only |
+  | SPLADE model fails | Skipped; ingest stores chunks without it and backfills later |
   | The model can't load | Heuristic re-ranker |
   | No match at all | Popular courses, labelled as such |
 
@@ -221,17 +225,20 @@ catalog, each with graded relevance (0–3) per course:
 | Level | 5 | "advanced SQL query optimization" |
 | Out of domain | 5 | "how to bake sourdough bread" |
 
-`make eval` rebuilds a `_test` database, ingests the catalog, and runs every query through five
-retrieval systems. It prints the following table verbatim (synthetic catalog, 162 courses,
-k = 5, CPU):
+`make eval` rebuilds a `_test` database, ingests the catalog, and runs every query through eight
+retrieval systems (`hybrid3` = lexical + vector + SPLADE). It prints the following table
+verbatim (synthetic catalog, 162 courses, k = 5, laptop CPU, 2026-12-07):
 
 | system | recall@3 | recall@5 | ndcg@3 | ndcg@5 | mrr | ood_precision | p50_ms |
 |---|---|---|---|---|---|---|---|
-| lexical | 0.562 | 0.600 | 0.703 | 0.686 | 0.808 | 0.400 | 2.7 |
-| vector | 0.652 | 0.722 | 0.819 | 0.809 | 0.925 | n/a | 99.3 |
-| hybrid+fusion | 0.607 | 0.691 | 0.750 | 0.755 | 0.856 | n/a | 60.4 |
-| hybrid+heuristic | 0.559 | 0.645 | 0.734 | 0.736 | 0.837 | n/a | 61.9 |
-| hybrid+cross_encoder | 0.621 | 0.718 | 0.782 | 0.790 | 0.899 | 1.000 | 622.5 |
+| lexical | 0.562 | 0.600 | 0.703 | 0.686 | 0.808 | 0.400 | 1.000 |
+| vector | 0.652 | 0.722 | 0.819 | 0.809 | 0.925 | n/a | 55.9 |
+| sparse | 0.634 | 0.687 | 0.790 | 0.772 | 0.885 | n/a | 24.1 |
+| hybrid+fusion | 0.607 | 0.691 | 0.750 | 0.755 | 0.856 | n/a | 52.2 |
+| hybrid+heuristic | 0.559 | 0.645 | 0.734 | 0.736 | 0.837 | n/a | 52.2 |
+| hybrid+cross_encoder | 0.621 | 0.718 | 0.782 | 0.790 | 0.899 | 1.000 | 269.7 |
+| hybrid3+fusion | 0.626 | 0.724 | 0.761 | 0.778 | 0.861 | n/a | 75.9 |
+| hybrid3+cross_encoder | 0.621 | 0.717 | 0.791 | 0.795 | 0.916 | 1.000 | 300.8 |
 
 nDCG@5 by query type
 
@@ -239,9 +246,12 @@ nDCG@5 by query type
 |---|---|---|---|---|
 | lexical | 0.919 | 0.745 | 0.610 | 0.207 |
 | vector | 0.930 | 0.748 | 0.849 | 0.413 |
+| sparse | 0.933 | 0.682 | 0.823 | 0.259 |
 | hybrid+fusion | 0.929 | 0.769 | 0.724 | 0.350 |
 | hybrid+heuristic | 0.925 | 0.711 | 0.735 | 0.238 |
 | hybrid+cross_encoder | 0.943 | 0.664 | 0.851 | 0.310 |
+| hybrid3+fusion | 0.934 | 0.732 | 0.785 | 0.367 |
+| hybrid3+cross_encoder | 0.943 | 0.664 | 0.851 | 0.348 |
 
 cross-encoder top score: in-domain min -10.741, p10 -2.64; out-of-domain max -6.584; floor -4.0; in-domain queries wrongly abstained: 0.051
 
@@ -254,12 +264,17 @@ cross-encoder top score: in-domain min -10.741, p10 -2.64; out-of-domain max -6.
   full-text search through RRF *hurts* paraphrase and skill-gap queries: an OR-tsquery over a
   sentence such as "I know SQL and Python…" matches many courses on incidental words. The
   re-ranker wins most of that back, but not all of it. Lexical search still earns its place:
-  it is 2.7 ms against about 100 ms, it is strongest on exact names, and it gives the
+  it is about 1 ms against about 56 ms, it is strongest on exact names, and it gives the
   out-of-domain signal (an empty result) that vectors cannot. The next experiment would be a
   weighted RRF or an AND-first tsquery. The labels were not tuned to hide this.
 - **Level queries are the cross-encoder's weak spot** (0.664). MS MARCO relevance does not
   model "beginner" versus "advanced". A profile/level bonus exists, but it is deliberately
   small.
+- **SPLADE is a strong single retriever but a marginal addition.** Alone it scores nDCG@5
+  0.772 at 24 ms, close to dense vectors at 56 ms. Fused as a third list under the
+  cross-encoder it moves nDCG@5 0.790 → 0.795, MRR 0.899 → 0.916 and skill-gap 0.310 → 0.348,
+  with recall unchanged. That is within noise for 44 queries, so it ships behind
+  `RAG_SPARSE` (default off), with its own CI floors so the option cannot silently regress.
 - **Out of domain.** All five off-topic queries fall below the calibrated cross-encoder floor
   (−4.0). The cost is that 2 of the 39 in-domain queries also fall below it (a false-abstain
   rate of 5.1%).

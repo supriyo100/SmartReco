@@ -85,9 +85,11 @@ async def embed_query(text: str) -> list[float]:
 def warm() -> None:
     """Load (and download, if needed) the embedding and re-ranking models."""
     from app.rag.rerank import _load_cross_encoder
+    from app.rag.sparse import encode_sync
 
     embed_texts_sync(["warm-up"])
     list(_load_cross_encoder().rerank("warm-up", ["warm-up"]))
+    encode_sync(["warm-up"])
 
 
 if __name__ == "__main__":
